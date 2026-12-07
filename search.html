@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Search eBay listings | Listing Scout</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/client.js" defer></script>
+</head>
+<body>
+  <div class="workspace">
+    <header class="masthead">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span>e</span><span>b</span><span>a</span><span>y</span></span> Listing Scout</a>
+      <a class="ebay-link" href="https://www.ebay.com/" target="_blank" rel="noopener noreferrer">Open eBay ↗</a>
+    </header>
+    <nav class="navigation" aria-label="Main navigation">
+      <a href="/">Home</a>
+      <a class="nav-primary" id="lookup-nav" href="#item-query" aria-current="page">Search</a>
+      <a href="#recent-title">Recent Searches</a>
+      <a href="#compare" id="compare-nav">Compare Listings</a>
+    </nav>
+    <main id="top" tabindex="-1">
+      <div id="lookup-view">
+      <section class="hero" aria-labelledby="lookup-title">
+        <div class="hero-copy">
+          <h1 id="lookup-title">Check<span>eBay Listings</span></h1>
+          <p>View the price, condition, and seller details from a single link.</p>
+        </div>
+        <div class="lookup-box">
+          <form role="search" aria-label="Search eBay listings">
+            <label for="item-query">eBay listing URL or item number</label>
+            <div class="search-row">
+              <div class="query-row">
+              <input id="item-query" name="input" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
+                <button type="button" id="paste-query">Paste Link</button>
+              </div>
+              <button type="submit">Check Listing <span aria-hidden="true">↗</span></button>
+            </div>
+            <p id="paste-status" class="feedback" role="status"></p>
+          </form>
+        </div>
+      </section>
+      <div class="content">
+      <section class="results-panel" aria-labelledby="results-title">
+        <h2 id="results-title" tabindex="-1">Listing Details</h2>
+        <p id="status" role="status"></p>
+        <div id="result" aria-busy="false"></div>
+        <p class="empty-state">Enter an eBay listing URL or item number to see its details.</p>
+      </section>
+      <section id="similar-panel" aria-labelledby="similar-title" hidden>
+        <h2 id="similar-title">Similar Listings</h2>
+        <p id="similar-status" role="status"></p>
+        <ul id="similar-list"></ul>
+      </section>
+      <section class="recent-lookups" aria-labelledby="recent-title">
+        <h2 id="recent-title" tabindex="-1">Recent Searches</h2>
+        <p id="history-empty">Listings you look up will appear here.</p>
+        <ul id="history-list"></ul>
+        <button type="button" id="history-toggle" aria-controls="history-list" aria-expanded="false" hidden>View all searches</button>
+      </section>
+      </div>
+      </div>
+      <section id="compare" class="comparison" aria-labelledby="compare-title" hidden>
+        <h1 id="compare-title" tabindex="-1">Compare Listings</h1>
+        <p>Enter the eBay URL or item number for two or three listings.</p>
+        <form id="compare-form" class="compare-form">
+          <label>Listing 1<input name="listing" required maxlength="2048" placeholder="eBay listing URL or item number"></label>
+          <label>Listing 2<input name="listing" required maxlength="2048" placeholder="eBay listing URL or item number"></label>
+          <label>Listing 3 (optional)<input name="listing" maxlength="2048" placeholder="eBay listing URL or item number"></label>
+          <button type="submit">Compare Listings</button>
+        </form>
+        <p id="compare-status" role="status"></p>
+        <div id="compare-result" aria-busy="false"></div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

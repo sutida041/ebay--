@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: ebay-listing-lookup
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: EBAY_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: EBAY_CLIENT_ID
+        sync: false
+      - key: EBAY_CLIENT_SECRET
+        sync: false

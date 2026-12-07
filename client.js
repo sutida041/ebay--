@@ -1,0 +1,435 @@
+const form = document.querySelector('form');
+const status = document.querySelector('#status');
+const result = document.querySelector('#result');
+const button = form.querySelector('button[type="submit"]');
+const query = form.elements.input;
+const paste = document.querySelector('#paste-query');
+const pasteStatus = document.querySelector('#paste-status');
+
+paste.addEventListener('click', async () => {
+  pasteStatus.textContent = '';
+  try {
+    const value = (await navigator.clipboard.readText()).trim();
+    if (!value) {
+      pasteStatus.textContent = 'Your clipboard is empty.';
+    } else if (value.length > query.maxLength) {
+      pasteStatus.textContent = 'The clipboard text exceeds 2,048 characters.';
+    } else {
+      query.value = value;
+      pasteStatus.textContent = 'Link pasted. Select Check Listing to continue.';
+    }
+  } catch {
+    pasteStatus.textContent = 'Press Ctrl + V or ⌘ + V to paste into the search field.';
+  }
+  query.focus();
+});
+
+query.addEventListener('input', () => { pasteStatus.textContent = ''; });
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function secureUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function money(value) {
+  return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
+}
+
+function render(item) {
+  const card = element('article', '', 'card');
+  const title = item.title || 'Listing Details';
+  const additional = Array.isArray(item.images) ? item.images : [];
+  const images = [...new Set([item.image, ...additional].map(secureUrl).filter(Boolean))];
+  if (images.length) {
+    const gallery = element('div', '', 'product-gallery');
+    const mainImage = element('a', '', 'product-image');
+    mainImage.target = '_blank';
+    mainImage.rel = 'noopener noreferrer';
+    mainImage.setAttribute('aria-label', 'Open full-size product image');
+    const photo = element('img');
+    photo.alt = title;
+    mainImage.append(photo);
+    gallery.append(mainImage);
+    const thumbs = element('div', '', 'product-thumbnails');
+    const selectPhoto = index => {
+      photo.src = images[index];
+      mainImage.href = images[index];
+      for (const [position, button] of [...thumbs.children].entries()) {
+        button.setAttribute('aria-pressed', String(position === index));
+      }
+    };
+    if (images.length > 1) {
+      images.forEach((image, index) => {
+        const thumbnail = element('button', '', 'thumbnail');
+        thumbnail.type = 'button';
+        thumbnail.setAttribute('aria-label', 'Show image ' + (index + 1));
+        const preview = element('img');
+        preview.src = image;
+        preview.alt = '';
+        preview.loading = 'lazy';
+        thumbnail.append(preview);
+        thumbnail.addEventListener('click', () => selectPhoto(index));
+        thumbs.append(thumbnail);
+      });
+      gallery.append(thumbs);
+    }
+    selectPhoto(0);
+    card.classList.add('has-photo');
+    card.append(gallery);
+  }
+  const details = element('div', '', 'product-details');
+  details.append(element('h3', title));
+  if (item.seller) {
+    const reputation = item.feedback == null ? '' : ' · ' + item.feedback + '%';
+    details.append(element('p', item.seller + reputation, 'seller-summary'));
+  }
+  if (item.price) details.append(element('p', money(item.price), 'price'));
+  const fields = element('dl');
+  const rows = [
+    ['Condition', item.condition], ['Seller', item.seller],
+    ['Shipping shown by eBay', money(item.shipping)],
+    ['Seller Feedback', item.feedback == null ? '' : item.feedback + '%'],
+    ['Item Number', item.id], ['Marketplace', item.market],
+    ['Item Location', item.location],
+  ];
+  for (const [label, value] of rows) {
+    if (value) fields.append(element('dt', label), element('dd', value));
+  }
+  details.append(fields);
+  const actions = element('div', '', 'listing-actions');
+  const link = secureUrl(item.link);
+  if (link) {
+    const visit = element('a', 'View on eBay ↗', 'visit');
+    visit.href = link;
+    visit.target = '_blank';
+    visit.rel = 'noopener noreferrer';
+    actions.append(visit);
+  }
+  const copy = element('button', 'Copy Listing Summary', 'copy-listing');
+  copy.type = 'button';
+  const copyStatus = element('p', '', 'feedback');
+  copyStatus.setAttribute('role', 'status');
+  const copyText = element('textarea', '', 'copy-text');
+  copyText.hidden = true;
+  copyText.readOnly = true;
+  copyText.setAttribute('aria-label', 'Listing summary to copy');
+  const summary = [
+    title, money(item.price) && 'Price: ' + money(item.price),
+    ...rows.slice(0, 3).filter(([, value]) => value).map(([label, value]) => label + ': ' + value),
+    link,
+  ].filter(Boolean).join('\n');
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(summary);
+      if (!copyText.hidden) copy.focus();
+      copyText.hidden = true;
+      copyStatus.textContent = 'Listing summary copied.';
+    } catch {
+      copyStatus.textContent = 'Press Ctrl + C or ⌘ + C to copy the summary.';
+      copyText.value = summary;
+      copyText.hidden = false;
+      copyText.focus();
+      copyText.select();
+    }
+  });
+  actions.append(copy);
+  details.append(actions, copyStatus, copyText);
+  card.append(details);
+  if (item.description) {
+    const description = element('section', '', 'product-description');
+    description.append(element('h4', 'Description'), element('p', item.description));
+    card.append(description);
+  }
+  result.replaceChildren(card);
+}
+
+const historyList = document.querySelector('#history-list');
+const historyEmpty = document.querySelector('#history-empty');
+const historyToggle = document.querySelector('#history-toggle');
+let showAll = false;
+const historyKey = 'listing-scout.recent.v1';
+
+function loadHistory() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(historyKey) || '[]');
+    return Array.isArray(entries) ? entries.filter(entry =>
+      typeof entry?.id === 'string' && /^\d{9,15}$/.test(entry.id) &&
+      typeof entry.title === 'string' && typeof entry.query === 'string'
+    ).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+let recent = loadHistory();
+
+function updateHistory() {
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(recent));
+  } catch {
+    // Keep the history available in this tab when local storage is blocked.
+  }
+  historyList.replaceChildren();
+  for (const entry of (showAll ? recent : recent.slice(0, 3))) {
+    const row = element('li');
+    const lookup = element('button', '', 'history-item');
+    lookup.type = 'button';
+    lookup.append(element('span', entry.title), element('small', entry.id));
+    lookup.addEventListener('click', () => {
+      if (button.disabled) return;
+      form.elements.input.value = entry.query;
+      form.requestSubmit();
+    });
+    row.append(lookup);
+    historyList.append(row);
+  }
+  historyToggle.hidden = recent.length <= 3;
+  historyToggle.setAttribute('aria-expanded', String(showAll));
+  historyToggle.textContent = showAll ? 'Show fewer' : 'View all searches';
+  historyEmpty.hidden = Boolean(recent.length);
+}
+
+function remember(item, input) {
+  const id = String(item.id ?? '');
+  if (!/^\d{9,15}$/.test(id)) return;
+  let query = id;
+  if (input !== id) {
+    const url = new URL(/^https?:\/\//i.test(input) ? input : 'https://' + input);
+    const clean = new URL('/itm/' + id, url.origin);
+    const variation = url.searchParams.get('var');
+    if (variation) clean.searchParams.set('var', variation);
+    query = clean.href;
+  }
+  recent = [{ id, query, title: item.title || id }, ...recent.filter(entry => entry.query !== query)].slice(0, 8);
+  updateHistory();
+}
+
+historyToggle.addEventListener('click', () => {
+  showAll = !showAll;
+  updateHistory();
+});
+updateHistory();
+
+const similarPanel = document.querySelector('#similar-panel');
+const similarList = document.querySelector('#similar-list');
+const similarStatus = document.querySelector('#similar-status');
+let similarRequest;
+
+async function loadSimilar(input, title) {
+  if (!title) return;
+  const request = new AbortController();
+  similarRequest = request;
+  similarPanel.hidden = false;
+  similarStatus.textContent = 'Finding similar listings…';
+  try {
+    const params = new URLSearchParams({ input, title });
+    const response = await fetch('/api/similar?' + params, { signal: request.signal });
+    if (!response.ok) throw new Error();
+    const items = await response.json();
+    if (request.signal.aborted) return;
+    for (const item of items) {
+      const row = element('li');
+      const lookup = element('button', '', 'similar-item');
+      lookup.type = 'button';
+      const src = secureUrl(item.image);
+      if (src) {
+        const image = element('img');
+        image.src = src;
+        image.alt = '';
+        image.loading = 'lazy';
+        image.addEventListener('error', () => image.remove(), { once: true });
+        lookup.append(image);
+      }
+      lookup.append(element('span', item.title));
+      const price = money(item.price);
+      if (price) lookup.append(element('strong', price));
+      lookup.addEventListener('click', () => {
+        if (button.disabled) return;
+        query.value = item.query;
+        query.focus();
+        form.requestSubmit();
+      });
+      row.append(lookup);
+      similarList.append(row);
+    }
+    similarStatus.textContent = items.length ? '' : 'No similar listings found.';
+  } catch {
+    if (!request.signal.aborted) similarStatus.textContent = 'Could not load similar listings.';
+  }
+}
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (button.disabled) return;
+  const input = new FormData(form).get('input').trim();
+  if (!input) {
+    status.dataset.error = '';
+    status.textContent = 'Enter an eBay listing URL or item number.';
+    form.elements.input.focus();
+    return;
+  }
+  pasteStatus.textContent = '';
+  paste.disabled = true;
+  button.disabled = true;
+  result.setAttribute('aria-busy', 'true');
+  result.replaceChildren();
+  similarRequest?.abort();
+  similarPanel.hidden = true;
+  similarList.replaceChildren();
+  similarStatus.textContent = '';
+  delete status.dataset.error;
+  status.textContent = 'Loading listing from eBay…';
+  try {
+    const response = await fetch('/api/listing?' + new URLSearchParams({ input }));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    render(data);
+    remember(data, input);
+    void loadSimilar(input, data.title);
+    status.textContent = '';
+  } catch (error) {
+    status.dataset.error = '';
+    status.textContent = error.message || 'Could not load the listing.';
+  } finally {
+    result.setAttribute('aria-busy', 'false');
+    button.disabled = false;
+    paste.disabled = false;
+  }
+});
+
+const compareView = document.querySelector('#compare');
+const lookupView = document.querySelector('#lookup-view');
+const lookupNav = document.querySelector('#lookup-nav');
+const compareNav = document.querySelector('#compare-nav');
+const compareForm = document.querySelector('#compare-form');
+const compareButton = compareForm.querySelector('button');
+const compareStatus = document.querySelector('#compare-status');
+const compareResult = document.querySelector('#compare-result');
+
+function syncView() {
+  const comparing = location.hash === '#compare';
+  lookupView.hidden = comparing;
+  compareView.hidden = !comparing;
+  lookupNav.classList.toggle('nav-primary', !comparing);
+  compareNav.classList.toggle('nav-primary', comparing);
+  const active = comparing ? compareNav : lookupNav;
+  const inactive = comparing ? lookupNav : compareNav;
+  active.setAttribute('aria-current', 'page');
+  inactive.removeAttribute('aria-current');
+  if (comparing) document.querySelector('#compare-title').focus();
+  else if (location.hash === '#item-query') query.focus();
+  else if (location.hash === '#recent-title') document.querySelector('#recent-title').focus();
+}
+
+window.addEventListener('hashchange', syncView);
+syncView();
+
+function compareTable(entries) {
+  const scroll = element('div', '', 'compare-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', 'Listing comparison table');
+  const table = element('table', '', 'compare-table');
+  const head = table.createTHead().insertRow();
+  const label = element('th', 'Details');
+  label.scope = 'col';
+  head.append(label);
+  entries.forEach(({ item, error, index }) => {
+    const cell = element('th');
+    cell.scope = 'col';
+    const image = secureUrl(item?.image);
+    if (image) {
+      const photo = element('img');
+      photo.src = image;
+      photo.alt = '';
+      photo.loading = 'lazy';
+      photo.addEventListener('error', () => photo.remove(), { once: true });
+      cell.append(photo);
+    }
+    cell.append(element('span', item?.title || 'Listing ' + index));
+    if (error) cell.append(element('small', error, 'compare-error'));
+    head.append(cell);
+  });
+  const body = table.createTBody();
+  const rows = [
+    ['Price', item => money(item.price)],
+    ['Shipping shown by eBay', item => money(item.shipping)],
+    ['Condition', item => item.condition],
+    ['Seller', item => item.seller],
+    ['Seller Feedback', item => item.feedback == null ? '' : item.feedback + '%'],
+    ['Marketplace', item => item.market],
+  ];
+  for (const [heading, value] of rows) {
+    const row = body.insertRow();
+    const title = element('th', heading);
+    title.scope = 'row';
+    row.append(title);
+    for (const { item } of entries) {
+      row.insertCell().textContent = (item && value(item)) || '—';
+    }
+  }
+  const links = body.insertRow();
+  const linkLabel = element('th', 'Listing Page');
+  linkLabel.scope = 'row';
+  links.append(linkLabel);
+  for (const { item } of entries) {
+    const cell = links.insertCell();
+    const url = secureUrl(item?.link);
+    if (!url) {
+      cell.textContent = '—';
+      continue;
+    }
+    const visit = element('a', 'View on eBay ↗');
+    visit.href = url;
+    visit.target = '_blank';
+    visit.rel = 'noopener noreferrer';
+    cell.append(visit);
+  }
+  scroll.append(table);
+  return scroll;
+}
+
+async function fetchCompareItem(input, index) {
+  try {
+    const response = await fetch('/api/listing?' + new URLSearchParams({ input }));
+    const item = await response.json();
+    if (!response.ok) throw new Error(item.error || 'Could not load the listing.');
+    return { item, index };
+  } catch (error) {
+    return { error: error.message, index };
+  }
+}
+
+compareForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (compareButton.disabled) return;
+  const inputs = new FormData(compareForm).getAll('listing').map(value => value.trim()).filter(Boolean);
+  compareResult.replaceChildren();
+  if (inputs.length < 2 || new Set(inputs).size !== inputs.length) {
+    compareStatus.textContent = 'Enter at least two distinct listings.';
+    return;
+  }
+  compareButton.disabled = true;
+  compareResult.setAttribute('aria-busy', 'true');
+  compareStatus.textContent = 'Loading listings…';
+  try {
+    const entries = await Promise.all(inputs.map((input, index) => fetchCompareItem(input, index + 1)));
+    compareResult.append(compareTable(entries));
+    const loaded = entries.filter(entry => entry.item).length;
+    compareStatus.textContent = 'Loaded ' + loaded + ' of ' + entries.length + ' listings';
+  } finally {
+    compareResult.setAttribute('aria-busy', 'false');
+    compareButton.disabled = false;
+  }
+});
