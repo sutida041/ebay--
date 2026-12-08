@@ -271,10 +271,9 @@ async function handleFitmentSetup(req, res, url) {
       client_id: EBAY_CLIENT_ID, redirect_uri: setupRuName, response_type: 'code',
       scope: 'https://api.ebay.com/oauth/api_scope', state,
     });
-    res.writeHead(303, { Location: consent.href, 'Cache-Control': 'no-store',
-      'Referrer-Policy': 'no-referrer',
-      'Set-Cookie': 'fitment_setup=' + session + '; Path=/oauth/ebay/; Max-Age=600; Secure; HttpOnly; SameSite=Lax' });
-    return res.end();
+    return setupPage(res, 200, '<p><a href="' + consent.href.replace(/&/g, '&amp;') +
+      '">Open eBay authorization</a></p>',
+      'fitment_setup=' + session + '; Path=/oauth/ebay/; Max-Age=600; Secure; HttpOnly; SameSite=Lax');
   }
 
   if (req.method !== 'GET') return setupPage(res, 405, '<p>Method not allowed.</p>');
