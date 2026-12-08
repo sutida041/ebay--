@@ -89,21 +89,44 @@ async function listing({ id, market, variation }) {
   const url = new URL(base + '/buy/browse/v1/item/get_item_by_legacy_id');
   url.searchParams.set('legacy_item_id', id);
   if (variation) url.searchParams.set('legacy_variation_id', variation);
-  const response = await browse(url, market);
-  const messages = {
-    400: 'eBay rejected this item number or variation.',
-    403: 'eBay denied access to the Browse API. Check your credentials and environment.',
-    404: 'Listing not found. It may have ended. Check the item number and marketplace.',
-    429: 'The eBay API rate limit was reached. Try again later.',
-  };
-  if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
-    messages[response.status] ?? 'Could not load the listing from eBay (HTTP ' + response.status + ')');
-  const item = await response.json();
+  let response = await browse(url, market);
+  let groupFallback = false;
+  let item;
+  if (response.ok) {
+    item = await response.json();
+  } else if (!variation && [400, 404].includes(response.status)) {
+    const groupUrl = new URL(base + '/buy/browse/v1/item/get_items_by_item_group');
+    groupUrl.searchParams.set('item_group_id', id);
+    const groupResponse = await browse(groupUrl, market);
+    if (groupResponse.ok) {
+      const { items = [] } = await groupResponse.json();
+      item = items.find(candidate => candidate.itemId?.startsWith('v1|' + id + '|'));
+      groupFallback = Boolean(item);
+    } else if (![400, 404].includes(groupResponse.status)) {
+      await response.body?.cancel();
+      response = groupResponse;
+    }
+    if (groupResponse !== response && !groupResponse.bodyUsed) await groupResponse.body?.cancel();
+  }
+  if (!item) {
+    const messages = {
+      400: 'eBay could not resolve this listing. For an item with options, select an option on eBay and copy its full URL.',
+      403: 'eBay denied access to the Browse API. Check your credentials and environment.',
+      404: 'Listing not found. It may have ended. Check the item number and marketplace.',
+      429: 'The eBay API rate limit was reached. Try again later.',
+    };
+    const errorBody = await response.json().catch(() => null);
+    const errorId = errorBody?.errors?.[0]?.errorId;
+    const message = messages[response.status] ?? 'Could not load the listing from eBay (HTTP ' + response.status + ').';
+    throw new ApiError(messages[response.status] ? response.status : 502,
+      Number.isInteger(errorId) ? message + ' eBay error code: ' + errorId + '.' : message);
+  }
+  if (groupFallback) await response.body?.cancel();
   const automotive = /motor|automotive|powersports|vehicle parts|pièces auto|autoteile/i.test(item.categoryPath ?? '') ||
     item.localizedAspects?.some(aspect => /manufacturer part number|oe\/oem part number|vehicle fitment/i.test(aspect.name));
   const fitments = automotive ? await tradingFitments(id, market).catch(() => ({ state: 'error', vehicles: [] })) : null;
   return {
-    id, market, categoryId: item.leafCategoryIds?.[0], sold: sold(item), fitments, title: item.title, image: item.image?.imageUrl,
+    id, market, groupFallback, categoryId: item.leafCategoryIds?.[0], sold: sold(item), fitments, title: item.title, image: item.image?.imageUrl,
     images: item.additionalImages?.map(image => image.imageUrl) ?? [],
     price: item.buyingOptions?.includes('FIXED_PRICE') ? item.price : item.currentBidPrice ?? item.price,
     isBid: Boolean(item.currentBidPrice && !item.buyingOptions?.includes('FIXED_PRICE')), condition: item.condition, conditionId: item.conditionId,
