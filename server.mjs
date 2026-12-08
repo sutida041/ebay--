@@ -124,7 +124,11 @@ async function listing({ id, market, variation }) {
   if (groupFallback) await response.body?.cancel();
   const automotive = /motor|automotive|powersports|vehicle parts|pièces auto|autoteile/i.test(item.categoryPath ?? '') ||
     item.localizedAspects?.some(aspect => /manufacturer part number|oe\/oem part number|vehicle fitment/i.test(aspect.name));
-  const fitments = automotive ? await tradingFitments(id, market).catch(() => ({ state: 'error', vehicles: [] })) : null;
+  const fitments = automotive ? await tradingFitments(id, market).catch(error => {
+    const diagnostic = error instanceof FitmentError ? error.message : 'unexpected';
+    console.warn('[eBay fitment]', { id, market, diagnostic });
+    return { state: 'error', vehicles: [], diagnostic };
+  }) : null;
   return {
     id, market, groupFallback, categoryId: item.leafCategoryIds?.[0], sold: sold(item), fitments, title: item.title, image: item.image?.imageUrl,
     images: item.additionalImages?.map(image => image.imageUrl) ?? [],
@@ -170,6 +174,8 @@ function sold(item) {
   return counts.length ? Math.max(...counts) : null;
 }
 
+class FitmentError extends Error {}
+
 async function refreshUserToken() {
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
@@ -177,10 +183,13 @@ async function refreshUserToken() {
     headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: EBAY_USER_REFRESH_TOKEN }),
     signal: AbortSignal.timeout(6000),
-  });
-  if (!response.ok) throw new Error('Trading API authorization failed');
-  const { access_token, expires_in } = await response.json();
-  if (!access_token || !(expires_in > 0)) throw new Error('Invalid Trading API token');
+  }).catch(() => { throw new FitmentError('oauth-network'); });
+  const { access_token, expires_in, error } = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = ['invalid_grant', 'invalid_client', 'invalid_scope', 'invalid_request'].includes(error) ? '-' + error : '';
+    throw new FitmentError('oauth-http-' + response.status + code);
+  }
+  if (!access_token || !(expires_in > 0)) throw new FitmentError('oauth-response');
   userToken = { value: access_token, expires: Date.now() + expires_in * 1000 };
   return userToken.value;
 }
@@ -197,10 +206,13 @@ async function tradingFitments(id, market) {
     body: '<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>' + id +
       '</ItemID><IncludeItemCompatibilityList>true</IncludeItemCompatibilityList></GetItemRequest>',
     signal: AbortSignal.timeout(7000),
-  });
-  if (!response.ok) throw new Error('Trading API request failed');
-  const xml = await response.text();
-  if (!/<Ack>(Success|Warning)<\/Ack>/.test(xml)) throw new Error('Trading API returned an error');
+  }).catch(() => { throw new FitmentError('get-item-network'); });
+  const xml = await response.text().catch(() => { throw new FitmentError('get-item-response'); });
+  const errorCodes = [...xml.matchAll(/<ErrorCode>\s*(\d{1,12})\s*<\/ErrorCode>/g)]
+    .slice(0, 3).map(([, code]) => code);
+  const suffix = errorCodes.length ? '-' + errorCodes.join('-') : '';
+  if (!response.ok) throw new FitmentError('get-item-http-' + response.status + suffix);
+  if (!/<Ack>(Success|Warning)<\/Ack>/.test(xml)) throw new FitmentError('get-item-ack' + suffix);
   const list = xml.match(/<ItemCompatibilityList>([\s\S]*?)<\/ItemCompatibilityList>/)?.[1] ?? '';
   const decode = value => value.replace(/&(amp|quot|apos|lt|gt);/g,
     (_, name) => ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[name]);
