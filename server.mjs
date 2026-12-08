@@ -204,8 +204,10 @@ async function tradingFitments(id, market) {
     headers: { 'Content-Type': 'text/xml', 'X-EBAY-API-CALL-NAME': 'GetItem',
       'X-EBAY-API-SITEID': String(siteIds[market]), 'X-EBAY-API-COMPATIBILITY-LEVEL': '1489',
       'X-EBAY-API-IAF-TOKEN': bearer },
-    body: '<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>' + id +
-      '</ItemID><IncludeItemCompatibilityList>true</IncludeItemCompatibilityList></GetItemRequest>',
+    body: '<?xml version="1.0" encoding="utf-8"?>' +
+      '<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">' +
+      '<IncludeItemCompatibilityList>true</IncludeItemCompatibilityList>' +
+      '<ItemID>' + id + '</ItemID></GetItemRequest>',
     signal: AbortSignal.timeout(7000),
   }).catch(() => { throw new FitmentError('get-item-network'); });
   const xml = await response.text().catch(() => { throw new FitmentError('get-item-response'); });
@@ -271,9 +273,10 @@ async function handleFitmentSetup(req, res, url) {
       client_id: EBAY_CLIENT_ID, redirect_uri: setupRuName, response_type: 'code',
       scope: 'https://api.ebay.com/oauth/api_scope', state,
     });
-    return setupPage(res, 200, '<p><a href="' + consent.href.replace(/&/g, '&amp;') +
-      '">Open eBay authorization</a></p>',
-      'fitment_setup=' + session + '; Path=/oauth/ebay/; Max-Age=600; Secure; HttpOnly; SameSite=Lax');
+    res.writeHead(303, { Location: consent.href, 'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': 'fitment_setup=' + session + '; Path=/oauth/ebay/; Max-Age=600; Secure; HttpOnly; SameSite=Lax' });
+    return res.end();
   }
 
   if (req.method !== 'GET') return setupPage(res, 405, '<p>Method not allowed.</p>');
