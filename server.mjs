@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
@@ -229,6 +230,90 @@ function json(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
+const setupKeyHash = Buffer.from('d9c1e8b418f616209fd4089aba1402ce9c18f39d0ade9b59dc0cea59ee35950e', 'hex');
+const setupRuName = 'sutida_saraban-sutidasa-AMCAut-pdozq';
+let fitmentSetup;
+let fitmentSetupComplete = false;
+
+function setupPage(res, status, content, cookie) {
+  res.writeHead(status, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+    ...(cookie ? { 'Set-Cookie': cookie } : {}),
+  });
+  res.end('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>eBay fitment setup</title><main><h1>eBay fitment setup</h1>' + content + '</main></html>');
+}
+
+async function handleFitmentSetup(req, res, url) {
+  if (sandbox || fitmentSetupComplete) return setupPage(res, 404, '<p>Setup is closed.</p>');
+  if (url.pathname === '/oauth/ebay/setup' && req.method === 'GET') {
+    return setupPage(res, 200, '<form method="post"><label>Setup key <input type="password" name="key" required maxlength="128" autocomplete="off"></label> <button>Continue to eBay</button></form>');
+  }
+  if (url.pathname === '/oauth/ebay/setup' && req.method === 'POST') {
+    if (!req.headers['content-type']?.startsWith('application/x-www-form-urlencoded')) {
+      return setupPage(res, 415, '<p>Open the setup form to continue.</p>');
+    }
+    let payload = '';
+    for await (const chunk of req) {
+      payload += chunk.toString();
+      if (payload.length > 1024) return setupPage(res, 413, '<p>Setup request too large.</p>');
+    }
+    const supplied = createHash('sha256').update(new URLSearchParams(payload).get('key') ?? '').digest();
+    if (!timingSafeEqual(supplied, setupKeyHash)) return setupPage(res, 403, '<p>Invalid setup key.</p>');
+    const session = randomBytes(24).toString('hex');
+    const state = randomBytes(24).toString('hex');
+    fitmentSetup = { session, state, until: Date.now() + 10 * 60_000 };
+    const consent = new URL('https://auth.ebay.com/oauth2/authorize');
+    consent.search = new URLSearchParams({
+      client_id: EBAY_CLIENT_ID, redirect_uri: setupRuName, response_type: 'code',
+      scope: 'https://api.ebay.com/oauth/api_scope', state,
+    });
+    res.writeHead(303, { Location: consent.href, 'Cache-Control': 'no-store',
+      'Referrer-Policy': 'no-referrer',
+      'Set-Cookie': 'fitment_setup=' + session + '; Path=/oauth/ebay/; Max-Age=600; Secure; HttpOnly; SameSite=Lax' });
+    return res.end();
+  }
+
+  if (req.method !== 'GET') return setupPage(res, 405, '<p>Method not allowed.</p>');
+  const session = req.headers.cookie?.match(/(?:^|;\s*)fitment_setup=([a-f0-9]{48})(?:;|$)/)?.[1];
+  const pending = fitmentSetup;
+  if (!pending || pending.until < Date.now() || session !== pending.session) {
+    return setupPage(res, 403, '<p>Start from the private setup page.</p>');
+  }
+  if (url.pathname === '/oauth/ebay/result') {
+    if (!pending.refresh) return setupPage(res, 409, '<p>Authorization is still pending.</p>');
+    fitmentSetup = undefined;
+    fitmentSetupComplete = true;
+    return setupPage(res, 200, '<p>Copy the full Refresh Token into EBAY_USER_REFRESH_TOKEN on Render. This page can be viewed once.</p><label>Refresh Token <textarea readonly rows="5" cols="50">' +
+      pending.refresh.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+      '</textarea></label>', 'fitment_setup=; Path=/oauth/ebay/; Max-Age=0; Secure; HttpOnly; SameSite=Lax');
+  }
+
+  const code = url.searchParams.get('code');
+  if (url.searchParams.get('state') !== pending.state || !code || pending.exchanging) {
+    return setupPage(res, 400, '<p>Authorization was declined or expired. Start from the setup page again.</p>');
+  }
+  pending.exchanging = true;
+  const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
+  const response = await fetch(base + '/identity/v1/oauth2/token', {
+    method: 'POST',
+    headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: setupRuName }),
+    signal: AbortSignal.timeout(10000),
+  });
+  const { refresh_token } = await response.json();
+  if (!response.ok || typeof refresh_token !== 'string' || !refresh_token) {
+    return setupPage(res, 502, '<p>eBay rejected the token exchange. Start from the setup page again.</p>');
+  }
+  if (fitmentSetup !== pending) return setupPage(res, 409, '<p>Setup was restarted. Use the latest authorization page.</p>');
+  pending.refresh = refresh_token;
+  res.writeHead(303, { Location: '/oauth/ebay/result', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+  res.end();
+}
+
 if (process.argv.includes('--check-token')) {
   try {
     await token();
@@ -239,23 +324,15 @@ if (process.argv.includes('--check-token')) {
   }
 } else {
   createServer(async (req, res) => {
-    if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
-    if (url.pathname === '/oauth/ebay/callback') {
-      const hasCode = Boolean(url.searchParams.get('code'));
-      const message = url.searchParams.has('error')
-        ? 'eBay did not grant authorization. Return to eBay to try again.'
-        : hasCode
-          ? 'eBay authorization code received. Keep this tab open and use its address privately to exchange the code for a refresh token.'
-          : 'Listing Scout eBay OAuth callback is ready.';
-      res.writeHead(200, {
-        'Content-Type': 'text/plain; charset=utf-8',
-        'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer',
-        'X-Content-Type-Options': 'nosniff',
-      });
-      return res.end(message);
+    if (['/oauth/ebay/setup', '/oauth/ebay/callback', '/oauth/ebay/result'].includes(url.pathname)) {
+      try {
+        return await handleFitmentSetup(req, res, url);
+      } catch {
+        return setupPage(res, 502, '<p>Could not complete eBay setup. Start from the setup page again.</p>');
+      }
     }
+    if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const asset = assets.get(url.pathname);
     if (asset) {
       res.writeHead(200, { 'Content-Type': asset.type });
