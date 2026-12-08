@@ -95,6 +95,7 @@ function render(item) {
     details.append(element('p', item.seller + reputation, 'seller-summary'));
   }
   if (item.price) details.append(element('p', money(item.price), 'price'));
+  if (item.groupFallback) details.append(element('p', 'Price and sales shown for one available variation.'));
   const fields = element('dl');
   const rows = [
     ['Condition', item.condition], ['Estimated sold', soldLabel(item)], ['Seller', item.seller],
