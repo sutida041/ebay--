@@ -277,3 +277,11 @@ body { background: none; }
 .hero h1, .comparison h1 { font-family: inherit; font-weight: 500; letter-spacing: -.038em; }
 .home-start, .home-links strong { font-weight: 600; }
 .masthead .brand { font-family: 'DM Sans', 'Noto Thai', sans-serif; font-weight: 500; letter-spacing: -.035em; }
+
+.market-insight { margin-top: 1rem; padding: .8rem; border: 1px solid currentColor; border-radius: .5rem; }
+.market-insight summary { cursor: pointer; }
+.market-insight p { margin: .25rem 0; }
+.market-insight ul { padding-left: 1.25rem; }
+.listing-metric { display: block; margin-top: .25rem; font-size: .8rem; }
+.keyword-results a { text-decoration: none; color: inherit; }
+.keyword-pages { display: flex; gap: .75rem; justify-content: center; margin-top: 1rem; }

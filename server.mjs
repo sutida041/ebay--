@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
-const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
+const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_REFRESH_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
 const sandbox = EBAY_ENV === 'sandbox';
 const base = sandbox ? 'https://api.sandbox.ebay.com' : 'https://api.ebay.com';
@@ -12,6 +12,8 @@ const markets = new Map(Object.entries({
 }));
 const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
+  ['/keywords', 'keywords.html', 'text/html; charset=utf-8'],
+  ['/keywords.js', 'keywords.js', 'text/javascript; charset=utf-8'],
   ['/search', 'search.html', 'text/html; charset=utf-8'],
   ['/client.js', 'client.js', 'text/javascript; charset=utf-8'],
   ['/style.css', 'style.css', 'text/css; charset=utf-8'],
@@ -23,6 +25,10 @@ const assets = new Map(await Promise.all([
 ])));
 let cached;
 let pending;
+let userToken;
+let pendingUserToken;
+const siteIds = { EBAY_US: 0, EBAY_CA: 2, EBAY_GB: 3, EBAY_AU: 15, EBAY_FR: 71, EBAY_DE: 77, EBAY_IT: 101, EBAY_ES: 186 };
+
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -93,37 +99,94 @@ async function listing({ id, market, variation }) {
   if (!response.ok) throw new ApiError(messages[response.status] ? response.status : 502,
     messages[response.status] ?? 'Could not load the listing from eBay (HTTP ' + response.status + ')');
   const item = await response.json();
+  const automotive = /motor|automotive|powersports|vehicle parts|pièces auto|autoteile/i.test(item.categoryPath ?? '') ||
+    item.localizedAspects?.some(aspect => /manufacturer part number|oe\/oem part number|vehicle fitment/i.test(aspect.name));
+  const fitments = automotive ? await tradingFitments(id, market).catch(() => ({ state: 'error', vehicles: [] })) : null;
   return {
-    id, market, title: item.title, image: item.image?.imageUrl,
+    id, market, categoryId: item.leafCategoryIds?.[0], sold: sold(item), fitments, title: item.title, image: item.image?.imageUrl,
     images: item.additionalImages?.map(image => image.imageUrl) ?? [],
-    price: item.currentBidPrice ?? item.price, condition: item.condition,
+    price: item.buyingOptions?.includes('FIXED_PRICE') ? item.price : item.currentBidPrice ?? item.price,
+    isBid: Boolean(item.currentBidPrice && !item.buyingOptions?.includes('FIXED_PRICE')), condition: item.condition, conditionId: item.conditionId,
     seller: item.seller?.username, feedback: item.seller?.feedbackPercentage,
     shipping: item.shippingOptions?.[0]?.shippingCost, link: item.itemWebUrl,
     description: item.shortDescription, location: item.itemLocation?.country,
   };
 }
 
-async function similarListings(input, title) {
-  const { id, market } = parseListing(input);
-  const keywords = title.match(/[\p{L}\p{N}]+/gu)?.join(' ').slice(0, 100).trim();
+async function searchListings({ id, market, keywords, category, limit, offset = 0 }) {
   if (!keywords) return [];
   const url = new URL(base + '/buy/browse/v1/item_summary/search');
-  url.search = new URLSearchParams({ q: keywords, limit: '12' });
+  url.search = new URLSearchParams({ q: keywords, limit: '12', offset, filter: 'buyingOptions:{FIXED_PRICE}' });
+  if (category) url.searchParams.set('category_ids', category);
   const response = await browse(url, market);
-  if (!response.ok) throw new ApiError(502, 'Could not load similar listings.');
-  const { itemSummaries = [] } = await response.json();
+  if (!response.ok) throw new ApiError(response.status === 429 ? 429 : 502, 'Could not search eBay listings. Try again.');
+  const { itemSummaries = [], next } = await response.json();
   const host = sandbox ? 'sandbox.ebay.com' : [...markets].find(([, value]) => value === market)?.[0];
   const results = new Map();
   for (const item of itemSummaries) {
     const itemId = item.legacyItemId ?? item.itemId?.match(/^v1\|(\d{9,15})\|/)?.[1];
     if (!/^\d{9,15}$/.test(itemId) || itemId === id || !item.title || results.has(itemId)) continue;
-    results.set(itemId, {
-      id: itemId, title: item.title, price: item.price, image: item.image?.imageUrl,
-      query: 'https://' + host + '/itm/' + itemId,
-    });
-    if (results.size === 6) break;
+    results.set(itemId, item);
+    if (results.size === limit) break;
   }
-  return [...results.values()];
+  const items = await Promise.all([...results].map(async ([id, item]) => {
+    const detail = await browse(new URL(base + '/buy/browse/v1/item/' + encodeURIComponent(item.itemId)), market)
+      .then(response => response.ok ? response.json() : null).catch(() => null);
+    const link = new URL('https://' + host + '/itm/' + id);
+    const variation = item.itemId?.split('|')[2];
+    if (/^[1-9]\d*$/.test(variation)) link.searchParams.set('var', variation);
+    return { id, title: item.title, price: item.price, image: item.image?.imageUrl,
+      condition: item.condition, conditionId: item.conditionId, sold: sold(detail ?? item), query: link.href };
+  }));
+  return { items, next: Boolean(next) && offset + 12 <= 9984 };
+}
+
+function sold(item) {
+  const counts = item.estimatedAvailabilities?.map(row => row.estimatedSoldQuantity)
+    .filter(value => Number.isInteger(value) && value >= 0) ?? [];
+  return counts.length ? Math.max(...counts) : null;
+}
+
+async function refreshUserToken() {
+  const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
+  const response = await fetch(base + '/identity/v1/oauth2/token', {
+    method: 'POST',
+    headers: { Authorization: 'Basic ' + credentials, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: EBAY_USER_REFRESH_TOKEN }),
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!response.ok) throw new Error('Trading API authorization failed');
+  const { access_token, expires_in } = await response.json();
+  if (!access_token || !(expires_in > 0)) throw new Error('Invalid Trading API token');
+  userToken = { value: access_token, expires: Date.now() + expires_in * 1000 };
+  return userToken.value;
+}
+
+async function tradingFitments(id, market) {
+  if (!EBAY_USER_REFRESH_TOKEN) return { state: 'unconfigured', vehicles: [] };
+  const bearer = userToken?.expires > Date.now() + 60000 ? userToken.value :
+    await (pendingUserToken ??= refreshUserToken().finally(() => { pendingUserToken = undefined; }));
+  const response = await fetch(base + '/ws/api.dll', {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/xml', 'X-EBAY-API-CALL-NAME': 'GetItem',
+      'X-EBAY-API-SITEID': String(siteIds[market]), 'X-EBAY-API-COMPATIBILITY-LEVEL': '1489',
+      'X-EBAY-API-IAF-TOKEN': bearer },
+    body: '<GetItemRequest xmlns="urn:ebay:apis:eBLBaseComponents"><ItemID>' + id +
+      '</ItemID><IncludeItemCompatibilityList>true</IncludeItemCompatibilityList></GetItemRequest>',
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!response.ok) throw new Error('Trading API request failed');
+  const xml = await response.text();
+  if (!/<Ack>(Success|Warning)<\/Ack>/.test(xml)) throw new Error('Trading API returned an error');
+  const list = xml.match(/<ItemCompatibilityList>([\s\S]*?)<\/ItemCompatibilityList>/)?.[1] ?? '';
+  const decode = value => value.replace(/&(amp|quot|apos|lt|gt);/g,
+    (_, name) => ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[name]);
+  const vehicles = Array.from(list.matchAll(/<Compatibility>([\s\S]*?)<\/Compatibility>/g), ([, block]) => ({
+    properties: Array.from(block.matchAll(/<NameValueList>\s*<Name>([^<]+)<\/Name>\s*<Value>([^<]+)<\/Value>\s*<\/NameValueList>/g),
+      ([, name, value]) => ({ name: decode(name), value: decode(value) })),
+    notes: decode(block.match(/<CompatibilityNotes>([^<]+)<\/CompatibilityNotes>/)?.[1] ?? ''),
+  })).filter(vehicle => vehicle.properties.length);
+  return { state: vehicles.length ? 'available' : 'missing', vehicles };
 }
 
 function json(res, status, data) {
@@ -148,14 +211,28 @@ if (process.argv.includes('--check-token')) {
       res.writeHead(200, { 'Content-Type': asset.type });
       return res.end(asset.body);
     }
-    if (!['/api/listing', '/api/similar'].includes(url.pathname)) return json(res, 404, { error: 'Page not found.' });
+    if (!['/api/listing', '/api/similar', '/api/keywords'].includes(url.pathname)) return json(res, 404, { error: 'Page not found.' });
     try {
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'The listing URL is too long.');
-      const data = url.pathname === '/api/similar'
-        ? await similarListings(input, (url.searchParams.get('title') ?? '').slice(0, 200))
-        : await listing(parseListing(input));
-      json(res, 200, data);
+      if (url.pathname === '/api/keywords') {
+        const keywords = url.searchParams.get('q')?.trim() ?? '';
+        const market = url.searchParams.get('market') ?? 'EBAY_US';
+        const offset = Number(url.searchParams.get('offset') ?? 0);
+        if (!keywords || keywords.length > 100) throw new ApiError(400, 'Enter a keyword of 1–100 characters.');
+        if (!Object.hasOwn(siteIds, market) || !Number.isInteger(offset) || offset < 0 || offset > 9984 || offset % 12) {
+          throw new ApiError(400, 'Invalid marketplace or page.');
+        }
+        return json(res, 200, await searchListings({ market, keywords, limit: 12, offset }));
+      }
+      const parsed = parseListing(input);
+      if (url.pathname === '/api/similar') {
+        const keywords = url.searchParams.get('title')?.trim().slice(0, 100) ?? '';
+        const category = url.searchParams.get('category');
+        const data = await searchListings({ ...parsed, keywords, category: /^\d+$/.test(category) ? category : undefined, limit: 6 });
+        return json(res, 200, data.items ?? []);
+      }
+      json(res, 200, await listing(parsed));
     } catch (error) {
       json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Could not connect to eBay. Try again.' });
     }

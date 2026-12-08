@@ -97,7 +97,7 @@ function render(item) {
   if (item.price) details.append(element('p', money(item.price), 'price'));
   const fields = element('dl');
   const rows = [
-    ['Condition', item.condition], ['Seller', item.seller],
+    ['Condition', item.condition], ['Estimated sold', soldLabel(item)], ['Seller', item.seller],
     ['Shipping shown by eBay', money(item.shipping)],
     ['Seller Feedback', item.feedback == null ? '' : item.feedback + '%'],
     ['Item Number', item.id], ['Marketplace', item.market],
@@ -107,6 +107,25 @@ function render(item) {
     if (value) fields.append(element('dt', label), element('dd', value));
   }
   details.append(fields);
+  if (item.fitments) {
+    const fitments = element('details', '', 'market-insight');
+    const { vehicles, state } = item.fitments;
+    fitments.append(element('summary', 'Compatible vehicles' + (vehicles.length ? ' (' + vehicles.length + ')' : '')));
+    if (vehicles.length) {
+      const list = element('ul');
+      for (const vehicle of vehicles) {
+        const parts = vehicle.properties.map(({ name, value }) => name + ' ' + value);
+        if (vehicle.notes) parts.push(vehicle.notes);
+        list.append(element('li', parts.join(' · ')));
+      }
+      fitments.append(list);
+    } else {
+      const message = state === 'unconfigured' ? 'Vehicle fitment requires a connected eBay user account.' :
+        state === 'error' ? 'Could not load vehicle fitment.' : 'eBay did not return a compatibility list.';
+      fitments.append(element('p', message));
+    }
+    details.append(fitments);
+  }
   const actions = element('div', '', 'listing-actions');
   const link = secureUrl(item.link);
   if (link) {
@@ -226,18 +245,53 @@ const similarList = document.querySelector('#similar-list');
 const similarStatus = document.querySelector('#similar-status');
 let similarRequest;
 
-async function loadSimilar(input, title) {
-  if (!title) return;
+function soldLabel(item) {
+  return item.sold == null ? 'Sales data unavailable' : 'About ' + item.sold.toLocaleString() + ' sold';
+}
+
+function priceBenchmark(listing, items) {
+  if (!listing.price?.currency) return null;
+  const values = items.filter(item => item.price?.currency === listing.price.currency &&
+    (listing.conditionId && item.conditionId ? listing.conditionId === item.conditionId :
+      listing.condition && listing.condition === item.condition))
+    .map(item => Number(item.price.value)).filter(value => value > 0 && Number.isFinite(value)).sort((a, b) => a - b);
+  if (values.length < 2) return null;
+  return { median: (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2,
+    count: values.length, currency: listing.price.currency };
+}
+
+function priceDelta(item, benchmark) {
+  const value = Number(item.price?.value);
+  if (!benchmark || item.isBid || item.price?.currency !== benchmark.currency || !(value > 0)) return '';
+  const delta = value - benchmark.median;
+  if (Math.abs(delta) < 0.005) return 'At market median';
+  return Math.abs(delta).toFixed(2) + ' ' + benchmark.currency + ' (' +
+    Math.abs(delta / benchmark.median * 100).toFixed(1) + '%) ' + (delta > 0 ? 'above' : 'below') + ' market median';
+}
+
+async function loadSimilar(input, listing) {
+  if (!listing.title) return;
   const request = new AbortController();
   similarRequest = request;
   similarPanel.hidden = false;
   similarStatus.textContent = 'Finding similar listings…';
   try {
-    const params = new URLSearchParams({ input, title });
+    const params = new URLSearchParams({ input, title: listing.title });
+    if (listing.categoryId) params.set('category', listing.categoryId);
     const response = await fetch('/api/similar?' + params, { signal: request.signal });
     if (!response.ok) throw new Error();
     const items = await response.json();
     if (request.signal.aborted) return;
+    const benchmark = priceBenchmark(listing, items);
+    const details = result.querySelector('.product-details');
+    const benchmarkText = benchmark ? 'Market median ' + benchmark.median.toFixed(2) + ' ' + benchmark.currency +
+      ' · ' + benchmark.count + ' similar fixed-price listings with the same condition, excluding shipping.' :
+      'Market median requires at least 2 similar listings with the same condition and currency.';
+    const insights = element('div', '', 'market-insight');
+    insights.append(element('p', benchmarkText));
+    const delta = priceDelta(listing, benchmark);
+    if (delta) insights.append(element('strong', delta));
+    details?.append(insights);
     for (const item of items) {
       const row = element('li');
       const lookup = element('button', '', 'similar-item');
@@ -251,7 +305,13 @@ async function loadSimilar(input, title) {
         image.addEventListener('error', () => image.remove(), { once: true });
         lookup.append(image);
       }
-      lookup.append(element('span', item.title));
+      const label = element('span', item.title);
+      label.append(element('small', soldLabel(item), 'listing-metric'));
+      const comparable = listing.conditionId && item.conditionId ? listing.conditionId === item.conditionId :
+        listing.condition && listing.condition === item.condition;
+      const difference = comparable ? priceDelta(item, benchmark) : '';
+      if (difference) label.append(element('small', difference, 'listing-metric'));
+      lookup.append(label);
       const price = money(item.price);
       if (price) lookup.append(element('strong', price));
       lookup.addEventListener('click', () => {
@@ -263,7 +323,11 @@ async function loadSimilar(input, title) {
       row.append(lookup);
       similarList.append(row);
     }
-    similarStatus.textContent = items.length ? '' : 'No similar listings found.';
+    const reported = items.filter(item => item.sold != null);
+    similarStatus.textContent = reported.length ?
+      'About ' + reported.reduce((sum, item) => sum + item.sold, 0).toLocaleString() + ' sold across ' +
+        reported.length + ' of ' + items.length + ' displayed listings.' :
+      items.length ? 'Sales data unavailable for these similar listings.' : 'No similar listings found.';
   } catch {
     if (!request.signal.aborted) similarStatus.textContent = 'Could not load similar listings.';
   }
@@ -296,7 +360,7 @@ form.addEventListener('submit', async event => {
     if (!response.ok) throw new Error(data.error);
     render(data);
     remember(data, input);
-    void loadSimilar(input, data.title);
+    void loadSimilar(input, data);
     status.textContent = '';
   } catch (error) {
     status.dataset.error = '';
@@ -433,3 +497,9 @@ compareForm.addEventListener('submit', async event => {
     compareButton.disabled = false;
   }
 });
+
+const selectedListing = new URLSearchParams(location.search).get('item');
+if (selectedListing && selectedListing.length <= query.maxLength && location.hash !== '#compare') {
+  query.value = selectedListing;
+  form.requestSubmit();
+}
