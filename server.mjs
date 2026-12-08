@@ -229,6 +229,21 @@ if (process.argv.includes('--check-token')) {
   createServer(async (req, res) => {
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/oauth/ebay/callback') {
+      const hasCode = Boolean(url.searchParams.get('code'));
+      const message = url.searchParams.has('error')
+        ? 'eBay did not grant authorization. Return to eBay to try again.'
+        : hasCode
+          ? 'eBay authorization code received. Keep this tab open and use its address privately to exchange the code for a refresh token.'
+          : 'Listing Scout eBay OAuth callback is ready.';
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      return res.end(message);
+    }
     const asset = assets.get(url.pathname);
     if (asset) {
       res.writeHead(200, { 'Content-Type': asset.type });
