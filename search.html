@@ -39,6 +39,21 @@
       background: #633a25;
       border-color: #633a25;
     }
+    .history-heading { display: flex; align-items: center; justify-content: space-between; gap: .55rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+    .history-heading h2 { border: 0; }
+    .recent-lookups #history-list li { display: flex; align-items: center; gap: .25rem; }
+    .recent-lookups .history-item { flex: 1; min-width: 0; }
+    .history-remove, .history-clear { color: #79492f; background: transparent; padding: .4rem .55rem; border: 1px solid var(--line); min-height: 44px; }
+    .history-remove { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: 44px; }
+    .history-clear { font: 650 .875rem/1.25 system-ui, sans-serif; }
+    .history-remove:hover, .history-clear:hover { color: #fff; background: #79492f; border-color: #79492f; }
+    #history-clear-dialog { width: min(420px, calc(100% - 32px)); padding: 1.25rem; color: var(--ink); background: #f9f5ed; border: 1px solid var(--line); }
+    #history-clear-dialog::backdrop { background: #211e1980; }
+    #history-clear-dialog h2 { padding: 0 0 .55rem; }
+    #history-clear-dialog p { margin-block: .75rem; }
+    #history-clear-dialog form { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+    #history-clear-dialog .history-cancel { background: #fffaf2; color: var(--ink); }
+    #history-clear-dialog .history-cancel:hover { background: #eee0ce; }
   </style>
 </head>
 <body class="editorial editorial-search">
@@ -90,9 +105,21 @@
         <ul id="similar-list"></ul>
       </section>
       <section class="recent-lookups" aria-labelledby="recent-title">
-        <h2 id="recent-title" tabindex="-1">Recent Searches</h2>
+        <div class="history-heading">
+          <h2 id="recent-title" tabindex="-1">Recent Searches</h2>
+          <button type="button" id="history-clear" class="history-clear" hidden>Clear history</button>
+        </div>
         <p id="history-empty">Listings you look up will appear here.</p>
         <ul id="history-list"></ul>
+        <p id="history-status" class="feedback" role="status"></p>
+        <dialog id="history-clear-dialog" aria-labelledby="history-clear-title">
+          <h2 id="history-clear-title">Clear recent searches?</h2>
+          <p>This removes all recent searches saved in this browser.</p>
+          <form method="dialog">
+            <button type="submit" class="history-cancel" value="cancel" autofocus>Cancel</button>
+            <button type="submit" value="clear">Clear history</button>
+          </form>
+        </dialog>
         <button type="button" id="history-toggle" aria-controls="history-list" aria-expanded="false" hidden>View all searches</button>
       </section>
       </div>
