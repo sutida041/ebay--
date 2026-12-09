@@ -1,0 +1,80 @@
+.keyword-page .ui-icon {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.keyword-page .navigation a,
+.keyword-page form label,
+.keyword-page #keyword-results,
+.keyword-page form button,
+.keyword-page .listing-metric {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+}
+.keyword-page .navigation a,
+.keyword-page form :is(input, select, label, button),
+.keyword-page #keyword-status,
+.keyword-page .keyword-results {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.keyword-page form :is(input, select, button) { min-height: 44px; }
+.keyword-page form button { justify-content: center; }
+.keyword-page form label[for="market"] { margin-top: .85rem; }
+.keyword-page .hero::before { animation: none; }
+.keyword-page #keyword-status {
+  min-height: 1.5em;
+  margin: .45rem 0 1rem;
+}
+.keyword-page #keyword-status[data-state="error"] {
+  padding: .65rem .85rem;
+  border-inline-start: 4px solid #9d4c12;
+  background: #fff3dc;
+  color: #672b07;
+}
+.keyword-page .similar-item {
+  gap: .65rem;
+  border-radius: .75rem;
+  padding: .8rem;
+}
+.keyword-page .keyword-item-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.keyword-page .listing-metric {
+  font-size: .9375rem;
+  color: #4a5750;
+}
+.keyword-page .similar-item strong {
+  font-size: 1.125rem;
+  color: #214c3d;
+}
+.keyword-page .keyword-action { margin-top: auto; }
+.keyword-page :is(a, button, input, select):focus-visible {
+  outline: 3px solid #2773ba;
+  outline-offset: 3px;
+}
+.keyword-page .navigation a:focus-visible {
+  outline-color: #c1e2ff;
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .keyword-page .similar-item { transition: background-color 160ms ease, border-color 160ms ease; }
+  .keyword-page .keyword-results > li { animation: keyword-appear 180ms ease-out both; }
+  @keyframes keyword-appear {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+@media (max-width: 520px) {
+  .keyword-page .search-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .keyword-page form button { width: 100%; }
+}
