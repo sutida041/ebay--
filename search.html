@@ -28,6 +28,17 @@
     .tool-pagination { margin-block: 1.25rem 2rem; flex-wrap: wrap; }
     #lookup-view:not(:has(#recent-title:target)) .recent-pagination,
     #lookup-view:has(#recent-title:target) .lookup-pagination { display: none; }
+    .editorial-search .lookup-box #paste-query,
+    .editorial-search .lookup-box button[type="submit"] {
+      background: #79492f;
+      border-color: #79492f;
+      color: #fffdf9;
+    }
+    .editorial-search .lookup-box #paste-query:hover,
+    .editorial-search .lookup-box button[type="submit"]:hover {
+      background: #633a25;
+      border-color: #633a25;
+    }
   </style>
 </head>
 <body class="editorial editorial-search">
