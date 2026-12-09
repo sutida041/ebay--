@@ -636,3 +636,8 @@ body:is(.editorial, .keyword-page)::before {
   from { transform: translateX(0) scale(1); }
   to { transform: translateX(-2%) scale(1.045); }
 }
+
+/* Keep listing lookup in a single column without hero artwork. */
+.editorial-search .hero { grid-template-columns: minmax(0, 1fr); }
+.editorial-search .hero::after { display: none; content: none; background-image: none; }
+.editorial-search .lookup-box { grid-area: auto / 1 / auto / -1; }
