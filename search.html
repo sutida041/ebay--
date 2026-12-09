@@ -7,7 +7,8 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/client.js" defer></script>
 </head>
-<body>
+<body class="editorial editorial-search">
+  <div class="utility-bar">eBay listing lookup and comparison</div>
   <div class="workspace">
     <header class="masthead">
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span>e</span><span>b</span><span>a</span><span>y</span></span> Listing Scout</a>
@@ -24,7 +25,7 @@
       <div id="lookup-view">
       <section class="hero" aria-labelledby="lookup-title">
         <div class="hero-copy">
-          <h1 id="lookup-title">Check<span>eBay Listings</span></h1>
+          <h1 id="lookup-title">Check eBay Listings</h1>
           <p>View the price, condition, and seller details from a single link.</p>
         </div>
         <div class="lookup-box">
@@ -35,7 +36,7 @@
               <input id="item-query" name="input" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
                 <button type="button" id="paste-query">Paste Link</button>
               </div>
-              <button type="submit">Check Listing <span aria-hidden="true">↗</span></button>
+              <button type="submit">Check Listing</button>
             </div>
             <p id="paste-status" class="feedback" role="status"></p>
           </form>
