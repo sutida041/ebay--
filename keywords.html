@@ -5,35 +5,36 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Keyword Search | Listing Scout</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/keywords.css">
   <script src="/keywords.js" defer></script>
 </head>
-<body>
+<body class="keyword-page">
   <div class="workspace">
     <header class="masthead">
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><span>e</span><span>b</span><span>a</span><span>y</span></span> Listing Scout</a>
       <a class="ebay-link" href="https://www.ebay.com/" target="_blank" rel="noopener noreferrer">Open eBay ↗</a>
     </header>
     <nav class="navigation" aria-label="Main navigation">
-      <a href="/">Home</a>
-      <a href="/search">Search</a>
-      <a class="nav-primary" href="/keywords" aria-current="page">Keyword Search</a>
-      <a href="/search#recent-title">Recent Searches</a>
-      <a href="/search#compare">Compare Listings</a>
+      <a href="/"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 11 9-8 9 8M5 10v11h14V10M10 21v-7h4v7"/></svg> Home</a>
+      <a href="/search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></svg> Listing Lookup</a>
+      <a class="nav-primary" href="/keywords" aria-current="page"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg> Keyword Search</a>
+      <a href="/search#recent-title"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg> Recent Searches</a>
+      <a href="/search#compare"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16m-4-4 4 4-4 4m4 6H4m4-4-4 4 4 4"/></svg> Compare Listings</a>
     </nav>
     <main>
       <section class="hero" aria-labelledby="keyword-title">
         <div class="hero-copy">
-          <h1 id="keyword-title">Search<span>eBay Products</span></h1>
+          <h1 id="keyword-title">Search eBay<br>by keyword</h1>
           <p>Find listings by product name, brand, model, or part number.</p>
         </div>
         <div class="lookup-box">
           <form role="search">
             <label for="keyword">Keywords</label>
             <div class="search-row">
-              <input id="keyword" name="q" placeholder="e.g. Honda Civic tail light" maxlength="100" required>
-              <button type="submit">Search eBay</button>
+              <input id="keyword" name="q" placeholder="e.g. Honda Civic tail light" type="search" maxlength="100" required>
+              <button type="submit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg> Search eBay</button>
             </div>
-            <label for="market">Marketplace</label>
+            <label for="market"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><ellipse cx="12" cy="12" rx="4" ry="9"/></svg> Marketplace</label>
             <select id="market" name="market">
               <option value="EBAY_US">United States</option><option value="EBAY_GB">United Kingdom</option>
               <option value="EBAY_AU">Australia</option><option value="EBAY_CA">Canada</option>
@@ -44,8 +45,8 @@
         </div>
       </section>
       <section class="results-panel" aria-labelledby="keyword-results">
-        <h2 id="keyword-results">Results</h2>
-        <p id="keyword-status" role="status"></p>
+        <h2 id="keyword-results" tabindex="-1"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg> Results</h2>
+        <p id="keyword-status" role="status">Enter a keyword to see matching listings.</p>
         <ul id="similar-list" class="keyword-results"></ul>
         <div id="keyword-pages" class="keyword-pages"></div>
       </section>
