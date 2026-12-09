@@ -63,6 +63,27 @@
     }
     .editorial-search .lookup-box #clear-query:hover { color: #633a25; background: #f3e6d8; }
     .editorial-search .lookup-box #item-query:placeholder-shown + #clear-query { display: none; }
+    .product-details details.market-insight {
+      border: 2px solid #79492f; border-radius: 8px; background: #f5e6d7;
+      padding: .85rem 1rem; color: #30231b;
+    }
+    .product-details details.market-insight summary {
+      color: #61371f; font: 750 1.0625rem/1.4 system-ui, sans-serif;
+    }
+    .product-details details.market-insight summary::marker { color: #79492f; }
+    .product-details details.market-insight summary:hover { text-decoration: underline; text-underline-offset: .2em; }
+    .product-details details.market-insight[open] summary { padding-bottom: .55rem; border-bottom: 1px solid #c2997b; }
+    .pricing-jump { color: var(--ink); font-weight: 650; text-underline-offset: .2em; }
+    #selling-price { padding: clamp(16px, 3vw, 28px); background: #f9f5ed; border: 1px solid #b9a58f; }
+    #selling-price h2 { padding-top: 0; font: 400 clamp(1.55rem, 2.5vw, 2.05rem)/1.2 Georgia, serif; }
+    #selling-price > p { margin-block: .65rem 1rem; color: var(--muted); }
+    .pricing-fields, .pricing-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: .75rem; }
+    .pricing-fields input { display: block; width: 100%; margin-top: .3rem; }
+    .pricing-results { margin-block: 1rem 0; }
+    .pricing-results[hidden] { display: none; }
+    .pricing-results div { padding: .75rem; border: 1px solid #c6a98f; background: #fffaf2; }
+    .pricing-results output { display: block; margin-top: .2rem; font-weight: 750; font-size: 1.2rem; color: #61371f; }
+    .pricing-status:not(:empty) { margin-top: .65rem; color: #8b3023; font-weight: 650; }
   </style>
 </head>
 <body class="editorial editorial-search">
@@ -85,6 +106,7 @@
         <div class="hero-copy">
           <h1 id="lookup-title">Check eBay Listings</h1>
           <p>View the price, condition, and seller details from a single link.</p>
+          <a class="pricing-jump" href="#selling-price">Selling Price Calculator</a>
         </div>
         <div class="lookup-box">
           <form role="search" aria-label="Search eBay listings">
@@ -135,6 +157,25 @@
         <button type="button" id="history-toggle" aria-controls="history-list" aria-expanded="false" hidden>View all searches</button>
       </section>
       </div>
+        <section id="selling-price" aria-labelledby="selling-price-title">
+          <h2 id="selling-price-title">Selling Price Calculator</h2>
+          <p>Enter amounts in USD. The percentage fee applies to the selling price. Include any other expenses in the fixed cost.</p>
+          <form id="selling-price-form">
+            <div class="pricing-fields">
+              <label>Item cost (USD)<input name="itemCost" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" required></label>
+              <label>Shipping cost (USD)<input name="shippingCost" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="0"></label>
+              <label>Fixed fees and other costs (USD)<input name="fixedCost" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="0"></label>
+              <label>Percentage fee (%)<input name="feeRate" type="number" min="0" max="99.99" step="0.01" inputmode="decimal" placeholder="Enter your fee rate" required></label>
+              <label>Target profit (USD)<input name="targetProfit" type="number" min="0" max="1000000" step="0.01" inputmode="decimal" value="0"></label>
+            </div>
+            <button type="submit">Calculate selling price</button>
+            <p class="pricing-status" id="pricing-status" role="status"></p>
+            <div class="pricing-results" id="pricing-results" hidden>
+              <div><label for="break-even">Break-even price</label><output id="break-even"></output></div>
+              <div><label for="target-price">Price for target profit</label><output id="target-price"></output></div>
+            </div>
+          </form>
+        </section>
         <nav class="navigation tool-pagination lookup-pagination" aria-label="Listing Search navigation">
           <a href="/" rel="prev">← Home</a>
           <a href="/keywords" class="nav-primary" rel="next">Next: Keyword Search →</a>
@@ -179,5 +220,33 @@
       </section>
     </main>
   </div>
+  <script>
+    const priceForm = document.getElementById('selling-price-form');
+    const priceResults = document.getElementById('pricing-results');
+    const pricingStatus = document.getElementById('pricing-status');
+    const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+    priceForm.addEventListener('input', () => {
+      priceResults.hidden = true;
+      pricingStatus.textContent = '';
+    });
+    priceForm.addEventListener('submit', event => {
+      event.preventDefault();
+      const values = new FormData(priceForm);
+      const cents = name => Math.round(Number(values.get(name)) * 100);
+      const cost = cents('itemCost') + cents('shippingCost') + cents('fixedCost');
+      const profit = cents('targetProfit');
+      const retained = 10000 - cents('feeRate');
+      if (!priceForm.checkValidity() || retained <= 0) {
+        priceResults.hidden = true;
+        pricingStatus.textContent = 'Check the amounts and enter a percentage fee below 100%.';
+        return;
+      }
+      const price = total => usd.format(Math.ceil(total * 10000 / retained) / 100) + ' USD';
+      document.getElementById('break-even').value = price(cost);
+      document.getElementById('target-price').value = price(cost + profit);
+      priceResults.hidden = false;
+    });
+  </script>
 </body>
 </html>
