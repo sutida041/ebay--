@@ -660,3 +660,12 @@ body:is(.editorial, .keyword-page)::before {
 @media (max-width: 600px) {
   body:is(.editorial, .keyword-page)::before { opacity: .17; }
 }
+
+/* A wider, faster sweep for the moving car backdrop. */
+@media (prefers-reduced-motion: no-preference) {
+  body:is(.editorial, .keyword-page)::before { animation-duration: 8s; }
+}
+@keyframes listing-car-backdrop {
+  from { transform: translate(-5%, 2%) scale(1.14); }
+  to { transform: translate(6%, -4%) scale(1.29); }
+}
