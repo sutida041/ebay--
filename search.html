@@ -6,6 +6,11 @@
   <title>Search eBay listings | Listing Scout</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/client.js" defer></script>
+  <style>
+    .tool-pagination { margin-block: 1.25rem 2rem; flex-wrap: wrap; }
+    #lookup-view:not(:has(#recent-title:target)) .recent-pagination,
+    #lookup-view:has(#recent-title:target) .lookup-pagination { display: none; }
+  </style>
 </head>
 <body class="editorial editorial-search">
   <div class="utility-bar">eBay listing lookup and comparison</div>
@@ -61,6 +66,14 @@
         <button type="button" id="history-toggle" aria-controls="history-list" aria-expanded="false" hidden>View all searches</button>
       </section>
       </div>
+        <nav class="navigation tool-pagination lookup-pagination" aria-label="Listing Search navigation">
+          <a href="/" rel="prev">← Home</a>
+          <a href="/keywords" class="nav-primary" rel="next">Next: Keyword Search →</a>
+        </nav>
+        <nav class="navigation tool-pagination recent-pagination" aria-label="Recent Searches navigation">
+          <a href="/keywords" rel="prev">← Previous: Keyword Search</a>
+          <a href="#compare" class="nav-primary" rel="next">Next: Compare Listings →</a>
+        </nav>
       </div>
       <section id="compare" class="comparison" aria-labelledby="compare-title" hidden>
         <h1 id="compare-title" tabindex="-1">Compare Listings</h1>
@@ -73,6 +86,10 @@
         </form>
         <p id="compare-status" role="status"></p>
         <div id="compare-result" aria-busy="false"></div>
+        <nav class="navigation tool-pagination" aria-label="Compare Listings navigation">
+          <a href="#recent-title" rel="prev">← Previous: Recent Searches</a>
+          <a href="#item-query" class="nav-primary">Back to Search</a>
+        </nav>
       </section>
     </main>
   </div>
