@@ -5,6 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Home | Listing Scout</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    .scout-icon { width: 1.2em; height: 1.2em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .editorial .home-hero { padding-block: clamp(16px, 3vw, 40px) 20px; }
+    .editorial .home-hero h1 { font-size: clamp(3.1rem, 11vw, 9rem); }
+    .editorial .hero-art { min-height: clamp(200px, 29vw, 370px); }
+    .home-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; }
+    .home-actions .home-start { margin-top: 0; align-items: center; gap: .5rem; }
+    .home-actions .home-compare { color: var(--ink); font-weight: 650; text-underline-offset: .2em; }
+    .editorial .home-links strong { display: flex; gap: .5em; align-items: center; font: 650 1.05rem/1.35 system-ui, sans-serif; }
+    .editorial .home-links strong .scout-icon { color: #e6c6a5; }
+  </style>
 </head>
 <body class="editorial editorial-home">
   <div class="utility-bar">eBay listing lookup and comparison</div>
@@ -22,15 +33,18 @@
         <div class="hero-copy">
           <h2>Find the details that matter.</h2>
           <p>Check prices, condition, and seller details from an eBay link.</p>
-          <a class="home-start" href="/search#item-query">Check a listing</a>
+          <div class="home-actions">
+            <a class="home-start" href="/search#item-query"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></svg> Check an eBay listing</a>
+            <a class="home-compare" href="/search#compare">Compare listings</a>
+          </div>
         </div>
         <div class="hero-art" aria-hidden="true"></div>
       </section>
       <div class="home-links">
-        <a href="/search#item-query"><strong>Listing Lookup</strong><span>Search by link or item number</span></a>
-        <a href="/keywords"><strong>Keyword Search</strong><span>Browse listings by keyword</span></a>
-        <a href="/search#compare"><strong>Compare Listings</strong><span>Compare up to three listings</span></a>
-        <a href="/search#recent-title"><strong>Recent Searches</strong><span>Revisit a listing</span></a>
+        <a href="/search#item-query"><strong><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></svg> Listing Lookup</strong><span>Search by link or item number</span></a>
+        <a href="/keywords"><strong><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 20l-4-4m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg> Keyword Search</strong><span>Browse listings by keyword</span></a>
+        <a href="/search#compare"><strong><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 5h18v14H3zM12 5v14"/></svg> Compare Listings</strong><span>Compare up to three listings</span></a>
+        <a href="/search#recent-title"><strong><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"/></svg> Recent Searches</strong><span>Revisit a listing</span></a>
       </div>
     </main>
   </div>

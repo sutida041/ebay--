@@ -6,23 +6,25 @@ const query = form.elements.input;
 const paste = document.querySelector('#paste-query');
 const pasteStatus = document.querySelector('#paste-status');
 
-paste.addEventListener('click', async () => {
-  pasteStatus.textContent = '';
+async function pasteInto(input, feedback, success) {
+  feedback.textContent = '';
   try {
     const value = (await navigator.clipboard.readText()).trim();
     if (!value) {
-      pasteStatus.textContent = 'Your clipboard is empty.';
-    } else if (value.length > query.maxLength) {
-      pasteStatus.textContent = 'The clipboard text exceeds 2,048 characters.';
+      feedback.textContent = 'Your clipboard is empty.';
+    } else if (value.length > input.maxLength) {
+      feedback.textContent = 'The clipboard text exceeds 2,048 characters.';
     } else {
-      query.value = value;
-      pasteStatus.textContent = 'Link pasted. Select Check Listing to continue.';
+      input.value = value;
+      feedback.textContent = success;
     }
   } catch {
-    pasteStatus.textContent = 'Press Ctrl + V or ⌘ + V to paste into the search field.';
+    feedback.textContent = 'Press Ctrl + V or ⌘ + V to paste into the field.';
   }
-  query.focus();
-});
+  input.focus();
+}
+
+paste.addEventListener('click', () => pasteInto(query, pasteStatus, 'Link pasted. Select Check Listing to continue.'));
 
 query.addEventListener('input', () => { pasteStatus.textContent = ''; });
 
@@ -44,6 +46,40 @@ function secureUrl(value) {
 
 function money(value) {
   return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
+}
+
+const summaryIcons = {
+  price: 'M3 4h8l9 9-7 7-9-9zM7.5 8h.01',
+  condition: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4m-9 4v10',
+  seller: 'M4 10v10h16V10M3 10l2-6h14l2 6zM9 20v-6h6v6',
+};
+
+function renderListingSummary(item) {
+  const summary = element('dl', '', 'listing-summary');
+  const rows = [
+    [item.isBid ? 'Current bid' : 'Price', money(item.price) || 'Unavailable', 'price',
+      item.shipping ? 'Shipping ' + money(item.shipping) : ''],
+    ['Condition', item.condition || 'Unavailable', 'condition', ''],
+    ['Seller', item.seller || 'Unavailable', 'seller',
+      item.feedback == null ? '' : item.feedback + '% positive feedback'],
+  ];
+  for (const [label, value, icon, subtext] of rows) {
+    const entry = element('div');
+    const heading = element('dt');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'scout-icon');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', summaryIcons[icon]);
+    svg.append(path);
+    heading.append(svg, document.createTextNode(label));
+    const detail = element('dd', value);
+    if (subtext) detail.append(element('small', subtext));
+    entry.append(heading, detail);
+    summary.append(entry);
+  }
+  return summary;
 }
 
 function renderMonthlySales(sales) {
@@ -123,18 +159,11 @@ function render(item) {
     card.append(gallery);
   }
   const details = element('div', '', 'product-details');
-  details.append(element('h3', title));
-  if (item.seller) {
-    const reputation = item.feedback == null ? '' : ' · ' + item.feedback + '%';
-    details.append(element('p', item.seller + reputation, 'seller-summary'));
-  }
-  if (item.price) details.append(element('p', money(item.price), 'price'));
+  details.append(element('h3', title), renderListingSummary(item));
   if (item.groupFallback) details.append(element('p', 'Price and sales shown for one available variation.'));
   const fields = element('dl');
   const rows = [
-    ['Condition', item.condition], ['Estimated sold', soldLabel(item)], ['Seller', item.seller],
-    ['Shipping shown by eBay', money(item.shipping)],
-    ['Seller Feedback', item.feedback == null ? '' : item.feedback + '%'],
+    ['Estimated sold', soldLabel(item)],
     ['Item Number', item.id], ['Marketplace', item.market],
     ['Item Location', item.location],
   ];
@@ -180,7 +209,8 @@ function render(item) {
   copyText.setAttribute('aria-label', 'Listing summary to copy');
   const summary = [
     title, money(item.price) && 'Price: ' + money(item.price),
-    ...rows.slice(0, 3).filter(([, value]) => value).map(([label, value]) => label + ': ' + value),
+    item.condition && 'Condition: ' + item.condition, soldLabel(item) && 'Estimated sold: ' + soldLabel(item),
+    item.seller && 'Seller: ' + item.seller,
     link,
   ].filter(Boolean).join('\n');
   copy.addEventListener('click', async () => {
@@ -412,9 +442,26 @@ const lookupView = document.querySelector('#lookup-view');
 const lookupNav = document.querySelector('#lookup-nav');
 const compareNav = document.querySelector('#compare-nav');
 const compareForm = document.querySelector('#compare-form');
-const compareButton = compareForm.querySelector('button');
+const compareButton = compareForm.querySelector('button[type="submit"]');
 const compareStatus = document.querySelector('#compare-status');
 const compareResult = document.querySelector('#compare-result');
+
+const comparePasteStatus = document.querySelector('#compare-paste-status');
+for (const trigger of compareForm.querySelectorAll('[data-paste-for]')) {
+  const input = document.getElementById(trigger.dataset.pasteFor);
+  trigger.addEventListener('click', () => pasteInto(input, comparePasteStatus, 'Link or item number pasted.'));
+}
+const addThird = document.querySelector('#add-third');
+const thirdListing = document.querySelector('#third-listing');
+const thirdInput = thirdListing.querySelector('input');
+addThird.addEventListener('click', () => {
+  const expanded = thirdListing.hidden;
+  thirdListing.hidden = !expanded;
+  thirdInput.disabled = !expanded;
+  addThird.setAttribute('aria-expanded', String(expanded));
+  addThird.textContent = expanded ? 'Remove third listing' : '+ Add a third listing';
+  if (expanded) thirdInput.focus();
+});
 
 function syncView() {
   const comparing = location.hash === '#compare';
