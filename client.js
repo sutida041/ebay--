@@ -3,6 +3,7 @@ const status = document.querySelector('#status');
 const result = document.querySelector('#result');
 const button = form.querySelector('button[type="submit"]');
 const query = form.elements.input;
+const clearQuery = document.querySelector('#clear-query');
 const paste = document.querySelector('#paste-query');
 const pasteStatus = document.querySelector('#paste-status');
 
@@ -357,6 +358,35 @@ const similarPanel = document.querySelector('#similar-panel');
 const similarList = document.querySelector('#similar-list');
 const similarStatus = document.querySelector('#similar-status');
 let similarRequest;
+let listingRequest;
+
+function resetLookupResults() {
+  result.replaceChildren();
+  similarRequest?.abort();
+  similarRequest = undefined;
+  similarPanel.hidden = true;
+  similarList.replaceChildren();
+  similarStatus.textContent = '';
+  delete status.dataset.error;
+  status.textContent = '';
+}
+
+clearQuery.addEventListener('click', () => {
+  listingRequest?.abort();
+  listingRequest = undefined;
+  query.value = '';
+  pasteStatus.textContent = '';
+  resetLookupResults();
+  result.setAttribute('aria-busy', 'false');
+  button.disabled = false;
+  paste.disabled = false;
+  const url = new URL(location.href);
+  if (url.searchParams.has('item')) {
+    url.searchParams.delete('item');
+    history.replaceState(history.state, '', url);
+  }
+  query.focus();
+});
 
 function soldLabel(item) {
   return item.sold == null ? 'Sales data unavailable' : 'About ' + item.sold.toLocaleString() + ' sold';
@@ -456,32 +486,34 @@ form.addEventListener('submit', async event => {
     form.elements.input.focus();
     return;
   }
+  const request = new AbortController();
+  listingRequest = request;
   pasteStatus.textContent = '';
   paste.disabled = true;
   button.disabled = true;
   result.setAttribute('aria-busy', 'true');
-  result.replaceChildren();
-  similarRequest?.abort();
-  similarPanel.hidden = true;
-  similarList.replaceChildren();
-  similarStatus.textContent = '';
-  delete status.dataset.error;
+  resetLookupResults();
   status.textContent = 'Loading listing from eBay…';
   try {
-    const response = await fetch('/api/listing?' + new URLSearchParams({ input }));
+    const response = await fetch('/api/listing?' + new URLSearchParams({ input }), { signal: request.signal });
     const data = await response.json();
+    if (request.signal.aborted) return;
     if (!response.ok) throw new Error(data.error);
     render(data);
     remember(data, input);
     void loadSimilar(input, data);
     status.textContent = '';
   } catch (error) {
+    if (request.signal.aborted) return;
     status.dataset.error = '';
     status.textContent = error.message || 'Could not load the listing.';
   } finally {
-    result.setAttribute('aria-busy', 'false');
-    button.disabled = false;
-    paste.disabled = false;
+    if (listingRequest === request) {
+      listingRequest = undefined;
+      result.setAttribute('aria-busy', 'false');
+      button.disabled = false;
+      paste.disabled = false;
+    }
   }
 });
 
