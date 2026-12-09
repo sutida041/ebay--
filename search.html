@@ -54,6 +54,15 @@
     #history-clear-dialog form { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
     #history-clear-dialog .history-cancel { background: #fffaf2; color: var(--ink); }
     #history-clear-dialog .history-cancel:hover { background: #eee0ce; }
+    .query-field { position: relative; min-width: 0; }
+    .query-field input { width: 100%; padding-inline-end: 52px; }
+    .editorial-search .lookup-box #clear-query {
+      position: absolute; inset-block: 0; inset-inline-end: 3px; margin-block: auto;
+      width: 44px; height: 44px; padding: 0; border: 0; border-radius: 0;
+      color: #79492f; background: transparent;
+    }
+    .editorial-search .lookup-box #clear-query:hover { color: #633a25; background: #f3e6d8; }
+    .editorial-search .lookup-box #item-query:placeholder-shown + #clear-query { display: none; }
   </style>
 </head>
 <body class="editorial editorial-search">
@@ -82,7 +91,10 @@
             <label for="item-query">eBay listing URL or item number</label>
             <div class="search-row">
               <div class="query-row">
-              <input id="item-query" name="input" aria-describedby="lookup-example" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
+                <div class="query-field">
+                  <input id="item-query" name="input" aria-describedby="lookup-example" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
+                  <button type="button" id="clear-query" aria-label="Clear search" title="Clear search"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+                </div>
                 <button type="button" id="paste-query"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9z"/></svg> Paste Link</button>
               </div>
               <button type="submit"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 20l-4-4m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg> Check Listing</button>
