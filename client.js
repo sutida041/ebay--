@@ -46,6 +46,40 @@ function money(value) {
   return value?.value != null ? value.value + ' ' + (value.currency ?? '') : '';
 }
 
+function renderMonthlySales(sales) {
+  const section = element('section', '', 'product-description');
+  section.append(element('h4', 'Estimated Monthly Sales'));
+  if (sales?.state !== 'observed') {
+    const note = sales?.state === 'unreported' ? 'eBay did not report an estimated sold total for this listing.' :
+      'Sales history is temporarily unavailable.';
+    section.append(element('p', note));
+    return section;
+  }
+  section.append(element('p', 'Estimated units between observed dates (UTC). Months without enough observations have no estimate.'));
+  const list = element('ul');
+  const largest = Math.max(1, ...sales.months.map(row => row.units ?? 0));
+  const formatMonth = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  for (const { month, firstDate, lastDate, units } of sales.months) {
+    const label = formatMonth.format(new Date(month + '-01T00:00:00Z'));
+    const line = element('li');
+    if (units == null) {
+      const note = firstDate === lastDate ? 'Baseline recorded ' + firstDate : 'Estimated total changed during tracking';
+      line.append(element('strong', label + ': '), document.createTextNode(note));
+    } else {
+      line.append(element('strong', label + ': ' + units + (units === 1 ? ' unit' : ' units')),
+        document.createTextNode(' · ' + firstDate + ' – ' + lastDate + ' '));
+      const bar = element('meter');
+      bar.max = largest;
+      bar.value = units;
+      bar.setAttribute('aria-hidden', 'true');
+      line.append(bar);
+    }
+    list.append(line);
+  }
+  section.append(list);
+  return section;
+}
+
 function render(item) {
   const card = element('article', '', 'card');
   const title = item.title || 'Listing Details';
@@ -165,7 +199,7 @@ function render(item) {
   });
   actions.append(copy);
   details.append(actions, copyStatus, copyText);
-  card.append(details);
+  card.append(details, renderMonthlySales(item.monthlySales));
   if (item.description) {
     const description = element('section', '', 'product-description');
     description.append(element('h4', 'Description'), element('p', item.description));
