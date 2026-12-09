@@ -241,6 +241,17 @@ function render(item) {
 const historyList = document.querySelector('#history-list');
 const historyEmpty = document.querySelector('#history-empty');
 const historyToggle = document.querySelector('#history-toggle');
+const historyClear = document.querySelector('#history-clear');
+const historyStatus = document.querySelector('#history-status');
+const historyClearDialog = document.querySelector('#history-clear-dialog');
+const historyTitle = document.querySelector('#recent-title');
+const trashIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+trashIcon.setAttribute('class', 'scout-icon');
+trashIcon.setAttribute('viewBox', '0 0 24 24');
+trashIcon.setAttribute('aria-hidden', 'true');
+const trashPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+trashPath.setAttribute('d', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7');
+trashIcon.append(trashPath);
 let showAll = false;
 const historyKey = 'listing-scout.recent.v1';
 
@@ -258,14 +269,18 @@ function loadHistory() {
 
 let recent = loadHistory();
 
-function updateHistory() {
+function saveHistory() {
   try {
-    localStorage.setItem(historyKey, JSON.stringify(recent));
+    if (recent.length) localStorage.setItem(historyKey, JSON.stringify(recent));
+    else localStorage.removeItem(historyKey);
   } catch {
-    // Keep the history available in this tab when local storage is blocked.
+    // Keep the history editable in this tab when storage is blocked.
   }
+}
+
+function updateHistory() {
   historyList.replaceChildren();
-  for (const entry of (showAll ? recent : recent.slice(0, 3))) {
+  for (const [index, entry] of (showAll ? recent : recent.slice(0, 3)).entries()) {
     const row = element('li');
     const lookup = element('button', '', 'history-item');
     lookup.type = 'button';
@@ -275,13 +290,27 @@ function updateHistory() {
       form.elements.input.value = entry.query;
       form.requestSubmit();
     });
-    row.append(lookup);
+    const remove = element('button', '', 'history-remove');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', 'Remove ' + entry.title + ' from recent searches');
+    remove.title = 'Remove from recent searches';
+    remove.append(trashIcon.cloneNode(true));
+    remove.addEventListener('click', () => {
+      recent = recent.filter(item => item.query !== entry.query);
+      saveHistory();
+      updateHistory();
+      historyStatus.textContent = 'Removed from recent searches.';
+      const buttons = historyList.querySelectorAll('.history-remove');
+      (buttons[Math.min(index, buttons.length - 1)] ?? historyTitle).focus();
+    });
+    row.append(lookup, remove);
     historyList.append(row);
   }
   historyToggle.hidden = recent.length <= 3;
   historyToggle.setAttribute('aria-expanded', String(showAll));
   historyToggle.textContent = showAll ? 'Show fewer' : 'View all searches';
   historyEmpty.hidden = Boolean(recent.length);
+  historyClear.hidden = !recent.length;
 }
 
 function remember(item, input) {
@@ -296,11 +325,30 @@ function remember(item, input) {
     query = clean.href;
   }
   recent = [{ id, query, title: item.title || id }, ...recent.filter(entry => entry.query !== query)].slice(0, 8);
+  saveHistory();
   updateHistory();
 }
 
 historyToggle.addEventListener('click', () => {
   showAll = !showAll;
+  updateHistory();
+});
+historyClear.addEventListener('click', () => {
+  historyClearDialog.returnValue = '';
+  historyClearDialog.showModal();
+});
+historyClearDialog.addEventListener('close', () => {
+  if (historyClearDialog.returnValue !== 'clear') return;
+  recent = [];
+  showAll = false;
+  saveHistory();
+  updateHistory();
+  historyStatus.textContent = 'Search history cleared.';
+  historyTitle.focus();
+});
+window.addEventListener('storage', event => {
+  if (event.storageArea !== localStorage || (event.key !== historyKey && event.key !== null)) return;
+  recent = loadHistory();
   updateHistory();
 });
 updateHistory();
