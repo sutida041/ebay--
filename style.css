@@ -534,3 +534,25 @@ body.keyword-page #similar-list {
   .editorial-search .hero::after { grid-area: 3 / 1; }
   .editorial-search .hero-copy { padding-bottom: 0; }
 }
+
+/* Keep the photograph compact and beside the search controls. */
+.editorial-search #item-query { scroll-margin-top: min(40vh, 360px); }
+.editorial-search .hero {
+  grid-template-columns: minmax(0, 1fr) clamp(180px, 24vw, 320px);
+  row-gap: 12px;
+  align-items: start;
+}
+.editorial-search .hero-copy {
+  padding: clamp(12px, 2vw, 28px) 0 0;
+}
+.editorial-search .hero::after { grid-area: 1 / 2 / 3; margin-top: 14px; }
+.editorial-search .lookup-box { grid-column: 1; }
+@media (max-width: 760px) {
+  .editorial-search .hero { grid-template-columns: minmax(0, 1fr); }
+  .editorial-search .hero::after {
+    grid-area: 2 / 1;
+    width: min(100%, 240px);
+    margin-top: 0;
+  }
+  .editorial-search .lookup-box { grid-row: 3; }
+}
