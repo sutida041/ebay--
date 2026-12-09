@@ -556,3 +556,9 @@ body.keyword-page #similar-list {
   }
   .editorial-search .lookup-box { grid-row: 3; }
 }
+
+@media (min-width: 561px) and (max-width: 760px) {
+  .editorial-search .hero { grid-template-columns: minmax(0, 1fr) clamp(150px, 26vw, 200px); }
+  .editorial-search .hero::after { grid-area: 1 / 2 / 3; width: 100%; margin-top: 14px; }
+  .editorial-search .lookup-box { grid-row: 2; }
+}
