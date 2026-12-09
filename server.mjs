@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { admitApiRequest, ApiError, cachedLookup, spendEbayCall, teamAccess, teamLogin, withQuotaAccess } from './ebay-guard.mjs';
+import { admitApiRequest, ApiError, cachedLookup, observeMonthlySales, spendEbayCall, teamAccess, teamLogin, withQuotaAccess } from './ebay-guard.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_REFRESH_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -150,6 +150,8 @@ async function listing({ id, market, variation }) {
       Number.isInteger(errorId) ? message + ' eBay error code: ' + errorId + '.' : message);
   }
   if (groupFallback) await response.body?.cancel();
+  const estimatedSold = sold(item);
+  const monthlySales = observeMonthlySales(market, item.itemId, estimatedSold);
   const automotive = /motor|automotive|powersports|vehicle parts|pièces auto|autoteile/i.test(item.categoryPath ?? '') ||
     item.localizedAspects?.some(aspect => /manufacturer part number|oe\/oem part number|vehicle fitment/i.test(aspect.name));
   const fitments = automotive ? await tradingFitments(id, market).catch(error => {
@@ -158,7 +160,7 @@ async function listing({ id, market, variation }) {
     return { state: 'error', vehicles: [], diagnostic };
   }) : null;
   return {
-    id, market, groupFallback, categoryId: item.leafCategoryIds?.[0], sold: sold(item), fitments, title: item.title, image: item.image?.imageUrl,
+    id, market, groupFallback, categoryId: item.leafCategoryIds?.[0], sold: estimatedSold, monthlySales: await monthlySales, fitments, title: item.title, image: item.image?.imageUrl,
     images: item.additionalImages?.map(image => image.imageUrl) ?? [],
     price: item.buyingOptions?.includes('FIXED_PRICE') ? item.price : item.currentBidPrice ?? item.price,
     isBid: Boolean(item.currentBidPrice && !item.buyingOptions?.includes('FIXED_PRICE')), condition: item.condition, conditionId: item.conditionId,

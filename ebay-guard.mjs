@@ -110,22 +110,77 @@ export function withQuotaAccess(req, callback) {
   return quotaContext.run(teamAccess(req) ? 'team' : 'public', callback);
 }
 
+async function redisCommand(command) {
+  const url = new URL(quotaUrl);
+  if (url.protocol !== 'https:' || !quotaToken) throw new Error('Redis is not configured');
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + quotaToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(2500),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error('Redis returned an error');
+  const payload = await response.json();
+  if (payload.error || !Object.hasOwn(payload, 'result')) throw new Error('Invalid Redis response');
+  return payload.result;
+}
+
+const salesScript = `
+local data = redis.call('HGET', KEYS[1], ARGV[1])
+local date = ARGV[2]
+local count = tonumber(ARGV[3])
+if not data then
+  data = {firstDate = date, firstCount = count, lastDate = date, lastCount = count}
+else
+  data = cjson.decode(data)
+  if date >= data.lastDate then
+    if count < data.lastCount then data.corrected = true end
+    data.lastDate = date
+    data.lastCount = count
+  end
+end
+redis.call('HSET', KEYS[1], ARGV[1], cjson.encode(data))
+redis.call('EXPIRE', KEYS[1], 184 * 86400)
+local result = redis.call('HGETALL', KEYS[1])
+local kept = {}
+for i = 1, #result, 2 do
+  if result[i] < ARGV[4] then
+    redis.call('HDEL', KEYS[1], result[i])
+  else
+    kept[#kept + 1] = result[i + 1]
+  end
+end
+return kept
+`;
+
+export async function observeMonthlySales(market, itemId, count, observedAt = new Date()) {
+  if (!itemId || !Number.isSafeInteger(count) || count < 0) return { state: 'unreported', months: [] };
+  if (!quotaUrl || !quotaToken) return { state: 'unavailable', months: [] };
+  const date = observedAt.toISOString().slice(0, 10);
+  const cutoff = new Date(Date.UTC(observedAt.getUTCFullYear(), observedAt.getUTCMonth() - 5, 1))
+    .toISOString().slice(0, 7);
+  const id = createHash('sha256').update(JSON.stringify([market, itemId])).digest('hex');
+  const key = 'listing-scout:sales:' + quotaScope + ':' + id;
+  try {
+    const rows = await redisCommand(['EVAL', salesScript, '1', key, date.slice(0, 7), date, String(count), cutoff]);
+    const months = rows.map(row => JSON.parse(row)).sort((a, b) => b.firstDate.localeCompare(a.firstDate))
+      .map(({ firstDate, firstCount, lastDate, lastCount, corrected }) => ({
+        month: firstDate.slice(0, 7), firstDate, lastDate,
+        units: !corrected && firstDate < lastDate ? lastCount - firstCount : null,
+      }));
+    return { state: 'observed', months };
+  } catch {
+    return { state: 'unavailable', months: [] };
+  }
+}
+
 async function spendSharedCall(kind, tier, publicLimit, totalLimit) {
   let wait;
   try {
-    const url = new URL(quotaUrl);
-    if (url.protocol !== 'https:' || !quotaToken) throw new Error('Quota storage is not configured');
     const key = 'listing-scout:{' + quotaScope + ':' + kind + '}';
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + quotaToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify(['EVAL', quotaScript, '2', key + ':all', key + ':public',
-        String(day), String(totalLimit), String(publicLimit), tier, randomUUID()]),
-      signal: AbortSignal.timeout(2500),
-      redirect: 'error',
-    });
-    if (!response.ok) throw new Error('Quota storage returned an error');
-    const { result } = await response.json();
+    const result = await redisCommand(['EVAL', quotaScript, '2', key + ':all', key + ':public',
+      String(day), String(totalLimit), String(publicLimit), tier, randomUUID()]);
     if (!Number.isSafeInteger(result) || result < 0) throw new Error('Quota storage returned an invalid result');
     wait = result;
   } catch {
