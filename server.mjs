@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { admitApiRequest, ApiError, cachedLookup, spendEbayCall } from './ebay-guard.mjs';
+import { admitApiRequest, ApiError, cachedLookup, spendEbayCall, teamAccess, teamLogin, withQuotaAccess } from './ebay-guard.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_REFRESH_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -53,7 +53,7 @@ async function mintToken() {
     throw new ApiError(503, 'eBay authorization is temporarily unavailable. Try again shortly.',
       Math.ceil((tokenRetryAt - Date.now()) / 1000));
   }
-  spendEbayCall('appToken');
+  await spendEbayCall('appToken');
   tokenRetryAt = Date.now() + 30000;
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
@@ -83,7 +83,7 @@ async function browse(url, market) {
       throw new ApiError(429, 'eBay is limiting requests. Try again later.',
         Math.ceil((browseRetryAt - Date.now()) / 1000));
     }
-    spendEbayCall('browse');
+    await spendEbayCall('browse');
     const response = await fetch(url, {
       headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
       signal: AbortSignal.timeout(10000),
@@ -209,7 +209,7 @@ function sold(item) {
 class FitmentError extends Error {}
 
 async function refreshUserToken() {
-  spendEbayCall('userToken');
+  await spendEbayCall('userToken');
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
     method: 'POST',
@@ -231,7 +231,7 @@ async function tradingFitments(id, market) {
   if (!EBAY_USER_REFRESH_TOKEN) return { state: 'unconfigured', vehicles: [] };
   const bearer = userToken?.expires > Date.now() + 60000 ? userToken.value :
     await (pendingUserToken ??= refreshUserToken().finally(() => { pendingUserToken = undefined; }));
-  spendEbayCall('trading');
+  await spendEbayCall('trading');
   const response = await fetch(base + '/ws/api.dll', {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml', 'X-EBAY-API-CALL-NAME': 'GetItem',
@@ -374,6 +374,13 @@ if (process.argv.includes('--check-token')) {
       }
     }
     if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+    if (url.pathname === '/team') {
+      try {
+        return teamLogin(req, res);
+      } catch (error) {
+        return json(res, error.status ?? 503, { error: 'Team sign-in is temporarily unavailable.' }, error.retryAfter);
+      }
+    }
     const asset = assets.get(url.pathname);
     if (asset) {
       res.writeHead(200, { 'Content-Type': asset.type });
@@ -381,32 +388,34 @@ if (process.argv.includes('--check-token')) {
     }
     if (!['/api/listing', '/api/similar', '/api/keywords'].includes(url.pathname)) return json(res, 404, { error: 'Page not found.' });
     try {
-      admitApiRequest(req);
-      const input = url.searchParams.get('input')?.trim() ?? '';
-      if (input.length > 2048) throw new ApiError(400, 'The listing URL is too long.');
-      if (url.pathname === '/api/keywords') {
-        const keywords = url.searchParams.get('q')?.trim().replace(/\s+/g, ' ') ?? '';
-        const market = url.searchParams.get('market') ?? 'EBAY_US';
-        const offset = Number(url.searchParams.get('offset') ?? 0);
-        if (!keywords || keywords.length > 100) throw new ApiError(400, 'Enter a keyword of 1–100 characters.');
-        if (!Object.hasOwn(siteIds, market) || !Number.isInteger(offset) || offset < 0 || offset > 9984 || offset % 12) {
-          throw new ApiError(400, 'Invalid marketplace or page.');
+      admitApiRequest(req, teamAccess(req) ? 'team-api' : 'api');
+      return await withQuotaAccess(req, async () => {
+        const input = url.searchParams.get('input')?.trim() ?? '';
+        if (input.length > 2048) throw new ApiError(400, 'The listing URL is too long.');
+        if (url.pathname === '/api/keywords') {
+          const keywords = url.searchParams.get('q')?.trim().replace(/\s+/g, ' ') ?? '';
+          const market = url.searchParams.get('market') ?? 'EBAY_US';
+          const offset = Number(url.searchParams.get('offset') ?? 0);
+          if (!keywords || keywords.length > 100) throw new ApiError(400, 'Enter a keyword of 1–100 characters.');
+          if (!Object.hasOwn(siteIds, market) || !Number.isInteger(offset) || offset < 0 || offset > 9984 || offset % 12) {
+            throw new ApiError(400, 'Invalid marketplace or page.');
+          }
+          const key = JSON.stringify(['keywords', market, keywords.toLowerCase(), offset]);
+          const data = await cachedLookup(key, () => searchListings({ market, keywords, limit: 12, offset }));
+          return json(res, 200, data);
         }
-        const key = JSON.stringify(['keywords', market, keywords.toLowerCase(), offset]);
-        const data = await cachedLookup(key, () => searchListings({ market, keywords, limit: 12, offset }));
-        return json(res, 200, data);
-      }
-      const parsed = parseListing(input);
-      if (url.pathname === '/api/similar') {
-        const keywords = url.searchParams.get('title')?.trim().slice(0, 100) ?? '';
-        const categoryParam = url.searchParams.get('category') ?? '';
-        const category = /^\d{1,12}$/.test(categoryParam) ? categoryParam : undefined;
-        const key = JSON.stringify(['similar', parsed.market, parsed.id, keywords.toLowerCase(), category]);
-        const data = await cachedLookup(key, () => searchListings({ ...parsed, keywords, category, limit: 6, includeSales: true }));
-        return json(res, 200, data.items ?? []);
-      }
-      const key = JSON.stringify(['listing', parsed.market, parsed.id, parsed.variation ?? '']);
-      json(res, 200, await cachedLookup(key, () => listing(parsed)));
+        const parsed = parseListing(input);
+        if (url.pathname === '/api/similar') {
+          const keywords = url.searchParams.get('title')?.trim().slice(0, 100) ?? '';
+          const categoryParam = url.searchParams.get('category') ?? '';
+          const category = /^\d{1,12}$/.test(categoryParam) ? categoryParam : undefined;
+          const key = JSON.stringify(['similar', parsed.market, parsed.id, keywords.toLowerCase(), category]);
+          const data = await cachedLookup(key, () => searchListings({ ...parsed, keywords, category, limit: 6, includeSales: true }));
+          return json(res, 200, data.items ?? []);
+        }
+        const key = JSON.stringify(['listing', parsed.market, parsed.id, parsed.variation ?? '']);
+        json(res, 200, await cachedLookup(key, () => listing(parsed)));
+      });
     } catch (error) {
       json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Could not connect to eBay. Try again.' }, error.retryAfter);
     }
