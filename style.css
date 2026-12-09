@@ -606,3 +606,6 @@ body:is(.editorial, .keyword-page)::before {
 @media (max-width: 600px) {
   body:is(.editorial, .keyword-page)::before { opacity: .12; }
 }
+
+/* Slightly enlarge the shared eBay masthead mark. */
+.masthead .brand-mark { font-size: 1.875rem; }
