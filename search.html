@@ -7,6 +7,24 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/client.js" defer></script>
   <style>
+    .scout-icon { width: 1.2em; height: 1.2em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .lookup-example { color: #f1dfcd; margin-top: .75rem; overflow-wrap: anywhere; font-size: .9375rem; }
+    .lookup-example code { font: inherit; font-weight: 650; }
+    .lookup-box .search-row button { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; }
+    .product-details .listing-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr)); gap: .5rem; margin-block: 1rem; padding: 0; border: 0; }
+    .listing-summary > div { padding: .65rem; background: #fffaf2; border: 1px solid #b9a58f; min-width: 0; }
+    .listing-summary dt { display: flex; gap: .4rem; align-items: center; font-weight: 650; }
+    .listing-summary dt .scout-icon { color: var(--accent); }
+    .listing-summary dd { margin: .25rem 0 0; font-size: 1rem; font-weight: 650; overflow-wrap: anywhere; }
+    .listing-summary dd small { display: block; font-size: .875rem; margin-top: .2rem; font-weight: 400; }
+    .editorial .compare-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .editorial .compare-form .compare-input-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; margin-top: 5px; }
+    .compare-input-row input { margin: 0; }
+    .editorial .compare-form .compare-paste { grid-column: auto; min-height: 44px; background: #fffaf2; color: var(--ink); padding: .4rem .65rem; }
+    .editorial .compare-form .compare-paste:hover { background: #eee0ce; }
+    .editorial .compare-form #add-third { background: transparent; color: var(--ink); margin-top: .25rem; }
+    #compare-paste-status:empty { display: none; }
+    @media (max-width: 660px) { .editorial .compare-form { grid-template-columns: minmax(0, 1fr); } }
     .tool-pagination { margin-block: 1.25rem 2rem; flex-wrap: wrap; }
     #lookup-view:not(:has(#recent-title:target)) .recent-pagination,
     #lookup-view:has(#recent-title:target) .lookup-pagination { display: none; }
@@ -38,11 +56,12 @@
             <label for="item-query">eBay listing URL or item number</label>
             <div class="search-row">
               <div class="query-row">
-              <input id="item-query" name="input" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
-                <button type="button" id="paste-query">Paste Link</button>
+              <input id="item-query" name="input" aria-describedby="lookup-example" placeholder="https://www.ebay.com/itm/…" required maxlength="2048" autocomplete="off" spellcheck="false">
+                <button type="button" id="paste-query"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5H5v16h14V5h-4M9 3h6v4H9z"/></svg> Paste Link</button>
               </div>
-              <button type="submit">Check Listing</button>
+              <button type="submit"><svg class="scout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 20l-4-4m2-5a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z"/></svg> Check Listing</button>
             </div>
+            <p id="lookup-example" class="lookup-example">For example <code>ebay.com/itm/123456789012</code> or <code>123456789012</code>.</p>
             <p id="paste-status" class="feedback" role="status"></p>
           </form>
         </div>
@@ -77,13 +96,30 @@
       </div>
       <section id="compare" class="comparison" aria-labelledby="compare-title" hidden>
         <h1 id="compare-title" tabindex="-1">Compare Listings</h1>
-        <p>Enter the eBay URL or item number for two or three listings.</p>
+        <p>Enter two eBay links or item numbers to compare. You can add a third.</p>
         <form id="compare-form" class="compare-form">
-          <label>Listing 1<input name="listing" required maxlength="2048" placeholder="eBay listing URL or item number"></label>
-          <label>Listing 2<input name="listing" required maxlength="2048" placeholder="eBay listing URL or item number"></label>
-          <label>Listing 3 (optional)<input name="listing" maxlength="2048" placeholder="eBay listing URL or item number"></label>
+          <div>
+            <label for="compare-one">Listing 1</label>
+            <div class="compare-input-row">
+              <input id="compare-one" name="listing" required maxlength="2048" placeholder="eBay URL or item number">
+              <button type="button" class="compare-paste" data-paste-for="compare-one" aria-label="Paste into Listing 1">Paste</button>
+            </div>
+          </div>
+          <div>
+            <label for="compare-two">Listing 2</label>
+            <div class="compare-input-row">
+              <input id="compare-two" name="listing" required maxlength="2048" placeholder="eBay URL or item number">
+              <button type="button" class="compare-paste" data-paste-for="compare-two" aria-label="Paste into Listing 2">Paste</button>
+            </div>
+          </div>
+          <div id="third-listing" hidden>
+            <label for="compare-three">Listing 3 (optional)</label>
+            <input id="compare-three" name="listing" maxlength="2048" placeholder="eBay URL or item number" disabled>
+          </div>
+          <button type="button" id="add-third" aria-expanded="false" aria-controls="third-listing">+ Add a third listing</button>
           <button type="submit">Compare Listings</button>
         </form>
+        <p id="compare-paste-status" class="feedback" role="status"></p>
         <p id="compare-status" role="status"></p>
         <div id="compare-result" aria-busy="false"></div>
         <nav class="navigation tool-pagination" aria-label="Compare Listings navigation">
