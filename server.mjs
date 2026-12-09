@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { admitApiRequest, ApiError, cachedLookup, spendEbayCall } from './ebay-guard.mjs';
 
 const { EBAY_CLIENT_ID, EBAY_CLIENT_SECRET, EBAY_USER_REFRESH_TOKEN, EBAY_ENV = 'production', PORT = '3000', HOST = '127.0.0.1' } = process.env;
 if (!['production', 'sandbox'].includes(EBAY_ENV)) throw Error('Set EBAY_ENV to production or sandbox');
@@ -14,6 +15,7 @@ const markets = new Map(Object.entries({
 const assets = new Map(await Promise.all([
   ['/', 'index.html', 'text/html; charset=utf-8'],
   ['/keywords', 'keywords.html', 'text/html; charset=utf-8'],
+  ['/keywords.css', 'keywords.css', 'text/css; charset=utf-8'],
   ['/keywords.js', 'keywords.js', 'text/javascript; charset=utf-8'],
   ['/search', 'search.html', 'text/html; charset=utf-8'],
   ['/client.js', 'client.js', 'text/javascript; charset=utf-8'],
@@ -26,17 +28,12 @@ const assets = new Map(await Promise.all([
 ])));
 let cached;
 let pending;
+let tokenRetryAt = 0;
+let browseRetryAt = 0;
 let userToken;
 let pendingUserToken;
 const siteIds = { EBAY_US: 0, EBAY_CA: 2, EBAY_GB: 3, EBAY_AU: 15, EBAY_FR: 71, EBAY_DE: 77, EBAY_IT: 101, EBAY_ES: 186 };
 
-
-class ApiError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function parseListing(value) {
   if (/^\d{9,15}$/.test(value)) return { id: value, market: 'EBAY_US' };
@@ -52,6 +49,12 @@ function parseListing(value) {
 }
 
 async function mintToken() {
+  if (Date.now() < tokenRetryAt) {
+    throw new ApiError(503, 'eBay authorization is temporarily unavailable. Try again shortly.',
+      Math.ceil((tokenRetryAt - Date.now()) / 1000));
+  }
+  spendEbayCall('appToken');
+  tokenRetryAt = Date.now() + 30000;
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
     method: 'POST',
@@ -63,6 +66,7 @@ async function mintToken() {
   const { access_token, expires_in } = await response.json();
   if (!access_token || !(expires_in > 0)) throw new ApiError(502, 'eBay returned incomplete token data.');
   cached = { token: access_token, expires: Date.now() + expires_in * 1000 };
+  tokenRetryAt = 0;
   return cached.token;
 }
 
@@ -74,16 +78,39 @@ async function token() {
 }
 
 async function browse(url, market) {
-  const call = bearer => fetch(url, {
-    headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
-    signal: AbortSignal.timeout(10000),
-  });
+  const call = async bearer => {
+    if (Date.now() < browseRetryAt) {
+      throw new ApiError(429, 'eBay is limiting requests. Try again later.',
+        Math.ceil((browseRetryAt - Date.now()) / 1000));
+    }
+    spendEbayCall('browse');
+    const response = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + bearer, 'X-EBAY-C-MARKETPLACE-ID': market },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('retry-after');
+      const seconds = /^\d+$/.test(retryAfter ?? '') ? Number(retryAfter) :
+        Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000);
+      const wait = Math.max(60, seconds || 0);
+      browseRetryAt = Date.now() + wait * 1000;
+      await response.body?.cancel();
+      throw new ApiError(429, 'eBay is limiting requests. Try again later.', wait);
+    }
+    return response;
+  };
   const bearer = await token();
   const response = await call(bearer);
   if (response.status !== 401) return response;
   await response.body?.cancel();
   if (cached?.token === bearer) cached = undefined;
-  return call(await token());
+  const refreshed = await token();
+  const retry = await call(refreshed);
+  if (retry.status === 401 && cached?.token === refreshed) {
+    tokenRetryAt = Date.now() + 30000;
+    cached = undefined;
+  }
+  return retry;
 }
 
 async function listing({ id, market, variation }) {
@@ -141,7 +168,7 @@ async function listing({ id, market, variation }) {
   };
 }
 
-async function searchListings({ id, market, keywords, category, limit, offset = 0 }) {
+async function searchListings({ id, market, keywords, category, limit, offset = 0, includeSales = false }) {
   if (!keywords) return [];
   const url = new URL(base + '/buy/browse/v1/item_summary/search');
   url.search = new URLSearchParams({ q: keywords, limit: '12', offset, filter: 'buyingOptions:{FIXED_PRICE}' });
@@ -158,8 +185,12 @@ async function searchListings({ id, market, keywords, category, limit, offset = 
     if (results.size === limit) break;
   }
   const items = await Promise.all([...results].map(async ([id, item]) => {
-    const detail = await browse(new URL(base + '/buy/browse/v1/item/' + encodeURIComponent(item.itemId)), market)
-      .then(response => response.ok ? response.json() : null).catch(() => null);
+    const detail = includeSales && item.itemId ? await browse(new URL(base + '/buy/browse/v1/item/' + encodeURIComponent(item.itemId)), market)
+      .then(async response => {
+        if (response.ok) return response.json();
+        await response.body?.cancel();
+        return null;
+      }).catch(() => null) : null;
     const link = new URL('https://' + host + '/itm/' + id);
     const variation = item.itemId?.split('|')[2];
     if (/^[1-9]\d*$/.test(variation)) link.searchParams.set('var', variation);
@@ -178,6 +209,7 @@ function sold(item) {
 class FitmentError extends Error {}
 
 async function refreshUserToken() {
+  spendEbayCall('userToken');
   const credentials = Buffer.from(EBAY_CLIENT_ID + ':' + EBAY_CLIENT_SECRET).toString('base64');
   const response = await fetch(base + '/identity/v1/oauth2/token', {
     method: 'POST',
@@ -199,6 +231,7 @@ async function tradingFitments(id, market) {
   if (!EBAY_USER_REFRESH_TOKEN) return { state: 'unconfigured', vehicles: [] };
   const bearer = userToken?.expires > Date.now() + 60000 ? userToken.value :
     await (pendingUserToken ??= refreshUserToken().finally(() => { pendingUserToken = undefined; }));
+  spendEbayCall('trading');
   const response = await fetch(base + '/ws/api.dll', {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml', 'X-EBAY-API-CALL-NAME': 'GetItem',
@@ -227,7 +260,8 @@ async function tradingFitments(id, market) {
   return { state: vehicles.length ? 'available' : 'missing', vehicles };
 }
 
-function json(res, status, data) {
+function json(res, status, data, retryAfter) {
+  if (retryAfter) res.setHeader('Retry-After', retryAfter);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
 }
@@ -326,7 +360,12 @@ if (process.argv.includes('--check-token')) {
   }
 } else {
   createServer(async (req, res) => {
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      return json(res, 400, { error: 'Invalid request URL.' });
+    }
     if (['/oauth/ebay/setup', '/oauth/ebay/callback', '/oauth/ebay/result'].includes(url.pathname)) {
       try {
         return await handleFitmentSetup(req, res, url);
@@ -342,28 +381,34 @@ if (process.argv.includes('--check-token')) {
     }
     if (!['/api/listing', '/api/similar', '/api/keywords'].includes(url.pathname)) return json(res, 404, { error: 'Page not found.' });
     try {
+      admitApiRequest(req);
       const input = url.searchParams.get('input')?.trim() ?? '';
       if (input.length > 2048) throw new ApiError(400, 'The listing URL is too long.');
       if (url.pathname === '/api/keywords') {
-        const keywords = url.searchParams.get('q')?.trim() ?? '';
+        const keywords = url.searchParams.get('q')?.trim().replace(/\s+/g, ' ') ?? '';
         const market = url.searchParams.get('market') ?? 'EBAY_US';
         const offset = Number(url.searchParams.get('offset') ?? 0);
         if (!keywords || keywords.length > 100) throw new ApiError(400, 'Enter a keyword of 1–100 characters.');
         if (!Object.hasOwn(siteIds, market) || !Number.isInteger(offset) || offset < 0 || offset > 9984 || offset % 12) {
           throw new ApiError(400, 'Invalid marketplace or page.');
         }
-        return json(res, 200, await searchListings({ market, keywords, limit: 12, offset }));
+        const key = JSON.stringify(['keywords', market, keywords.toLowerCase(), offset]);
+        const data = await cachedLookup(key, () => searchListings({ market, keywords, limit: 12, offset }));
+        return json(res, 200, data);
       }
       const parsed = parseListing(input);
       if (url.pathname === '/api/similar') {
         const keywords = url.searchParams.get('title')?.trim().slice(0, 100) ?? '';
-        const category = url.searchParams.get('category');
-        const data = await searchListings({ ...parsed, keywords, category: /^\d+$/.test(category) ? category : undefined, limit: 6 });
+        const categoryParam = url.searchParams.get('category') ?? '';
+        const category = /^\d{1,12}$/.test(categoryParam) ? categoryParam : undefined;
+        const key = JSON.stringify(['similar', parsed.market, parsed.id, keywords.toLowerCase(), category]);
+        const data = await cachedLookup(key, () => searchListings({ ...parsed, keywords, category, limit: 6, includeSales: true }));
         return json(res, 200, data.items ?? []);
       }
-      json(res, 200, await listing(parsed));
+      const key = JSON.stringify(['listing', parsed.market, parsed.id, parsed.variation ?? '']);
+      json(res, 200, await cachedLookup(key, () => listing(parsed)));
     } catch (error) {
-      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Could not connect to eBay. Try again.' });
+      json(res, error.status ?? 502, { error: error instanceof ApiError ? error.message : 'Could not connect to eBay. Try again.' }, error.retryAfter);
     }
   }).listen(Number(PORT), HOST, () => console.log('Listening on ' + HOST + ':' + PORT));
 }
