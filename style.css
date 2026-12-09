@@ -424,3 +424,89 @@ body.editorial::before { display: none; }
   .editorial .home-links a:nth-child(2) { border-right: 0; }
   .editorial .content .recent-lookups { grid-column: auto; grid-row: auto; }
 }
+
+/* Match the editorial theme on Keyword Search. */
+body.keyword-page {
+  --ink: #211e19;
+  --muted: #67584c;
+  --line: #cfc1b0;
+  --accent: #804c30;
+  background: #f3ede2;
+  color: var(--ink);
+  min-height: 100vh;
+}
+body.keyword-page::before,
+body.keyword-page .hero::before,
+body.keyword-page .hero::after { display: none; }
+body.keyword-page .masthead,
+body.keyword-page .navigation { color: var(--ink); }
+body.keyword-page .navigation {
+  flex-wrap: wrap;
+  border-color: var(--line);
+}
+body.keyword-page .navigation a,
+body.keyword-page .ebay-link {
+  border-radius: 0;
+  font-size: .9375rem;
+}
+body.keyword-page .navigation .nav-primary {
+  background: var(--ink);
+  color: #fff;
+}
+body.keyword-page .ebay-link:hover,
+body.keyword-page .navigation a:not(.nav-primary):hover { background: #e7dac9; }
+body.keyword-page .navigation a:focus-visible { outline-color: var(--accent); }
+body.keyword-page .hero {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+body.keyword-page .hero-copy { padding: clamp(24px, 4vw, 56px) 0; }
+body.keyword-page .hero h1 {
+  font: 400 clamp(3rem, 8vw, 7rem)/.98 Georgia, serif;
+  letter-spacing: -.055em;
+  color: var(--ink);
+}
+body.keyword-page .hero-copy p { color: var(--muted); margin: .9rem 0 0; }
+body.keyword-page .lookup-box {
+  margin: 0;
+  padding: clamp(18px, 3vw, 36px);
+  background: #26241f;
+  color: #fff7eb;
+  border: 0;
+  border-radius: 0;
+}
+body.keyword-page .lookup-box label { color: inherit; }
+body.keyword-page .lookup-box .search-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .65rem;
+}
+body.keyword-page .lookup-box :is(input, select, button) {
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: #fffdf8;
+  color: var(--ink);
+}
+body.keyword-page .lookup-box select { max-width: 100%; padding: .45rem .75rem; }
+body.keyword-page .lookup-box button { background: #f5e9d7; }
+body.keyword-page .lookup-box button:hover { background: var(--accent); color: #fff; }
+body.keyword-page main > .results-panel {
+  margin: 1rem 0 2.5rem;
+  padding: clamp(16px, 3vw, 32px);
+  background: #f9f5ed;
+  border: 1px solid var(--line);
+}
+body.keyword-page #keyword-results { font: 400 clamp(1.45rem, 2vw, 1.9rem) Georgia, serif; }
+body.keyword-page .similar-item { border-radius: 0; }
+body.keyword-page .similar-item:hover { background: #eee0ce; }
+body.keyword-page .similar-item strong { color: var(--accent); }
+body.keyword-page #similar-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+@media (max-width: 520px) {
+  body.keyword-page .lookup-box .search-row { grid-template-columns: minmax(0, 1fr); }
+}
