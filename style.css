@@ -592,3 +592,17 @@ body.keyword-page #similar-list {
   .editorial-search .comparison > p:first-of-type { padding-inline-end: 0; }
   .editorial-search .comparison > .compare-form { margin-top: 18px; }
 }
+
+/* A softly blurred automotive backdrop behind the cream interface. */
+body:is(.editorial, .keyword-page)::before {
+  display: block;
+  inset: -18px;
+  background: url('/listing-background.webp') center 48% / cover no-repeat;
+  filter: blur(12px) saturate(.55) sepia(.22);
+  opacity: .19;
+  transform: none;
+  animation: none;
+}
+@media (max-width: 600px) {
+  body:is(.editorial, .keyword-page)::before { opacity: .12; }
+}
